@@ -119,6 +119,10 @@ CREATE TABLE IF NOT EXISTS domains (
     blocked        BOOLEAN     NOT NULL DEFAULT FALSE
 );
 
+-- Linhas que se repetem entre as páginas do domínio (menu, rodapé...)
+ALTER TABLE domains ADD COLUMN IF NOT EXISTS boilerplate TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE domains ADD COLUMN IF NOT EXISTS boilerplate_at TIMESTAMPTZ;
+
 CREATE TABLE IF NOT EXISTS crawl_queue (
     id            BIGSERIAL PRIMARY KEY,
     url           TEXT        NOT NULL UNIQUE,

@@ -1,7 +1,7 @@
 """Busca full-text (tsvector) e por IP/CIDR (inet <<=)."""
 import ipaddress
 
-from . import db
+from . import boilerplate, db
 
 PAGE_SIZE = 20
 
@@ -36,7 +36,7 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
     if kind == "empty":
         sql = f"""
             SELECT p.id, p.url, p.title, d.host, p.last_crawled_at,
-                   left(p.content, 300) AS snippet, NULL::inet[] AS matched_ips,
+                   left(p.content, 8000) AS body, d.boilerplate, NULL::inet[] AS matched_ips,
                    count(*) OVER () AS total
             FROM pages p JOIN domains d ON d.id = p.domain_id
             WHERE TRUE {extra}
@@ -46,7 +46,7 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
     elif kind == "cidr":
         sql = f"""
             SELECT p.id, p.url, p.title, d.host, p.last_crawled_at,
-                   left(p.content, 300) AS snippet, m.ips AS matched_ips,
+                   left(p.content, 8000) AS body, d.boilerplate, m.ips AS matched_ips,
                    count(*) OVER () AS total
             FROM (
                 SELECT page_id, array_agg(ip ORDER BY ip) AS ips
@@ -67,6 +67,7 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
                        ', MaxFragments=3, MaxWords=35, MinWords=12, FragmentDelimiter=" … "')
                        AS snippet,
                    NULL::inet[] AS matched_ips,
+                   left(p.content, 8000) AS body, d.boilerplate,
                    ts_rank_cd(p.content_tsv, q.tsq) AS rank,
                    count(*) OVER () AS total
             FROM pages p JOIN domains d ON d.id = p.domain_id, q
@@ -75,6 +76,11 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
             LIMIT %s OFFSET %s"""
         rows = db.query(sql, (value, *params, PAGE_SIZE, offset))
 
+    for r in rows:
+        body, bp = r.pop("body", ""), r.pop("boilerplate", [])
+        if kind == "text" and "\x01" in (r.get("snippet") or ""):
+            continue  # ts_headline já trouxe o trecho em volta dos termos, com destaque
+        r["snippet"] = boilerplate.snippet(body, bp, focus=[str(ip) for ip in (r.get("matched_ips") or [])])
     total = rows[0]["total"] if rows else 0
     return {
         "kind": kind,

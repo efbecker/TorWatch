@@ -14,7 +14,7 @@ import signal
 import socket
 import time
 
-from .. import db, settings, tor_control
+from .. import boilerplate, db, settings, tor_control
 from .. import watchlist as wl
 from . import fetcher, parser
 from .urls import onion_host
@@ -94,6 +94,15 @@ class Worker:
                WHERE status = 'in_progress' AND locked_at < now() - make_interval(mins => %s)""",
             (STALE_LOCK_MINUTES,),
         )
+
+    def backfill_boilerplate(self):
+        """Calcula o boilerplate de domínios coletados antes desta versão."""
+        with db.connection() as conn:
+            for row in conn.execute(
+                """SELECT d.id FROM domains d WHERE d.boilerplate_at IS NULL
+                   AND EXISTS (SELECT 1 FROM pages p WHERE p.domain_id = d.id) LIMIT 20"""
+            ).fetchall():
+                boilerplate.update_domain(conn, row["id"])
 
     def claim(self):
         return db.query_one(
@@ -222,6 +231,7 @@ class Worker:
                                     [(page_id, link) for link in data["links"]])
 
             self._enqueue_links(conn, item, src, data["links"])
+            boilerplate.update_domain(conn, domain_id)
             return wl.match_page(conn, page_id, data["title"], data["text"])
 
     def _enqueue_links(self, conn, item, src, links):
@@ -270,6 +280,7 @@ class Worker:
                 if time.monotonic() - last_maintenance > 60:
                     self.reload_settings()
                     self.release_stale()
+                    self.backfill_boilerplate()
                     if self.cfg["crawler_enabled"]:
                         self.schedule_sources()
                     last_maintenance = time.monotonic()

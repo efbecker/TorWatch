@@ -8,6 +8,8 @@ from .urls import ONION_IN_TEXT_RE, normalize_onion_url
 
 STRIP_TAGS = ("script", "style", "noscript", "iframe", "svg", "canvas", "template", "object",
               "embed", "head", "form", "button", "select", "input", "textarea")
+LAYOUT_TAGS = ("nav", "header", "footer", "aside", "menu")
+LAYOUT_ROLES = ["navigation", "banner", "contentinfo", "menubar", "menu"]
 
 IPV4_RE = re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}"
                      r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?!\d|\.\d)")
@@ -37,8 +39,17 @@ def html_to_text(html: str, is_html: bool = True):
     hrefs = [a.get("href") for a in soup.find_all("a", href=True)][:MAX_ITEMS * 2]
     for tag in soup(STRIP_TAGS):
         tag.decompose()
-    text = soup.get_text(separator="\n")
-    return title, _clean_ws(text), hrefs
+    full_text = _clean_ws(soup.get_text(separator="\n"))
+    # Remove a "moldura" do site (menu, cabeçalho, rodapé, barra lateral)
+    for tag in soup(LAYOUT_TAGS):
+        tag.decompose()
+    for tag in soup.find_all(attrs={"role": LAYOUT_ROLES}):
+        tag.decompose()
+    text = _clean_ws(soup.get_text(separator="\n"))
+    # Se a página era quase toda "moldura", mantém o texto completo
+    if len(text) < 200 and len(full_text) > len(text) * 2:
+        text = full_text
+    return title, text, hrefs
 
 
 def _clean_ws(text: str) -> str:

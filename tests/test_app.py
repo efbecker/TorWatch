@@ -249,3 +249,26 @@ def test_tor_status_offline_and_details(app):
     tor_control._cache["server"] = (10**12, {"ip": "200.1.2.3", "country": "BR"})
     d = c.get("/api/tor/details").get_json()
     assert d["exit"]["ip"] == "185.220.101.1" and d["server"]["country"] == "BR"
+
+
+def test_boilerplate_removed_from_snippets(app):
+    from torwatch import search
+    db.execute("INSERT INTO sources (url, max_depth, same_domain_only) VALUES (%s, 0, TRUE)", (SEED,))
+    menu = "Unfortunately no JS version\nAbout\nAdd Service\nPrivacy Policy\n"
+    w = worker.Worker()
+    for i, body in enumerate(["Página inicial do diretório", "Termos de uso do serviço",
+                              "Sobre a equipe do projeto", "Lista negra de serviços"]):
+        html = (f"<html><title>P{i}</title><body><nav>Home | Login</nav><div>"
+                + menu.replace("\n", "<br>") + f"</div><p>{body}</p><footer>© 2026</footer></body></html>")
+        fetcher.fetch = lambda s, url, t, m, h=html: {"url": url, "status": 200, "content_type": "text/html",
+                                                       "size": 1, "sha256": "3" * 64, "body": h}
+        url = f"{SEED}p{i}"
+        db.execute("INSERT INTO crawl_queue (url, host, source_id, depth) VALUES (%s, %s, 1, 0)",
+                   (url, f"{ONION}.onion"))
+        w.process(w.claim())
+    content = db.scalar("SELECT content FROM pages WHERE url = %s", (f"{SEED}p0",))
+    assert "Home | Login" not in content and "© 2026" not in content  # nav/footer descartados
+    res = search.search("", 1, domain=ONION)
+    assert res["total"] == 4
+    for r in res["results"]:
+        assert "Unfortunately" not in r["snippet"] and r["snippet"]
