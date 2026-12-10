@@ -208,34 +208,59 @@ else
   rm -f "$CF_CONF"
 fi
 
-# --- VirtualHost a partir do template ---
-TPL="${APP_DIR}/deploy/apache/torwatch.conf"
+# --- VirtualHosts ---
+# Porta ${LISTEN_PORT}: entrada principal (HTTPS por padrão, alvo da Origin Rule do Cloudflare).
+# Porta 80: também serve o TorWatch em HTTP (cobre NAT apontando para a 80 e
+# Cloudflare em modo Flexible); com --port 443 vira apenas redirect para HTTPS.
+install -m 0644 "${APP_DIR}/deploy/apache/torwatch-common.conf" /etc/apache2/torwatch-common.conf
 SITE=/etc/apache2/sites-available/torwatch.conf
-tmp="$(mktemp)"
-cp "$TPL" "$tmp"
-if [[ "$ORIGIN_TLS" == "1" ]]; then
-  sed -i '/#@@PLAIN_BEGIN/,/#@@PLAIN_END/d' "$tmp"
-else
-  sed -i '/#@@TLS_BEGIN/,/#@@TLS_END/d' "$tmp"
-fi
-# Redirect 80->443 só faz sentido numa instalação exposta direto na 443
-if [[ "$LISTEN_PORT" != "443" ]]; then
-  sed -i '/#@@REDIRECT_BEGIN/,/#@@REDIRECT_END/d' "$tmp"
-fi
-# Porta não padrão precisa de Listen próprio (80/443 já estão em ports.conf)
-if [[ "$LISTEN_PORT" == "80" || "$LISTEN_PORT" == "443" ]]; then
-  LISTEN_LINE=""
-else
-  LISTEN_LINE="Listen ${LISTEN_PORT}"
-fi
-sed -e "s|@@LISTEN@@|${LISTEN_LINE}|g" \
-    -e "s|@@PORT@@|${LISTEN_PORT}|g" \
-    -e "s|@@SERVER_NAME@@|${SERVER_NAME}|g" \
-    -e "s|@@CERT_FILE@@|${CERT_FILE}|g" \
-    -e "s|@@KEY_FILE@@|${KEY_FILE}|g" \
-    -e '/#@@/d' "$tmp" > "$SITE"
-rm -f "$tmp"
-a2dissite -q 000-default >/dev/null 2>&1 || true
+{
+  echo "# Gerado pelo install.sh em $(date -Iseconds) - não edite (será sobrescrito)"
+  echo "ServerTokens Prod"
+  echo "ServerSignature Off"
+  echo "TraceEnable Off"
+  echo
+  if [[ "$LISTEN_PORT" != "80" && "$LISTEN_PORT" != "443" ]]; then
+    # Listen só se ainda não declarado em outro arquivo
+    if ! grep -rqsE "^\s*Listen\s+([0-9.:\[\]]*:)?${LISTEN_PORT}(\s|$)" /etc/apache2/ports.conf /etc/apache2/conf-enabled/ \
+         $(ls /etc/apache2/sites-enabled/* 2>/dev/null | grep -v '/torwatch.conf$'); then
+      echo "Listen ${LISTEN_PORT}"
+    fi
+  fi
+  echo
+  echo "<VirtualHost *:${LISTEN_PORT}>"
+  echo "    ServerName ${SERVER_NAME}"
+  if [[ "$ORIGIN_TLS" == "1" && "$LISTEN_PORT" != "80" ]]; then
+    cat <<EOF
+    SSLEngine on
+    SSLCertificateFile    ${CERT_FILE}
+    SSLCertificateKeyFile ${KEY_FILE}
+    SSLProtocol           -all +TLSv1.2 +TLSv1.3
+    SSLHonorCipherOrder   off
+    SSLCipherSuite        ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305
+    SSLSessionTickets     off
+    SSLCompression        off
+EOF
+  fi
+  echo "    Include /etc/apache2/torwatch-common.conf"
+  echo "</VirtualHost>"
+  if [[ "$LISTEN_PORT" != "80" ]]; then
+    echo
+    echo "<VirtualHost *:80>"
+    echo "    ServerName ${SERVER_NAME}"
+    if [[ "$LISTEN_PORT" == "443" ]]; then
+      echo "    RewriteEngine On"
+      echo "    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]"
+      echo "    ErrorLog \${APACHE_LOG_DIR}/torwatch_error.log"
+    else
+      echo "    Include /etc/apache2/torwatch-common.conf"
+    fi
+    echo "</VirtualHost>"
+  fi
+} > "$SITE"
+
+# Remove o site padrão do Debian (era ele que mostrava "Apache2 Debian Default Page")
+a2dissite -q 000-default default-ssl >/dev/null 2>&1 || true
 a2ensite -q torwatch >/dev/null
 apache2ctl configtest
 systemctl enable apache2 >/dev/null
@@ -251,10 +276,34 @@ systemctl restart torwatch-web torwatch-crawler
 
 /usr/local/bin/torwatch-manage create-admin --username "$ADMIN_USER" --if-no-admin
 
-sleep 2
+sleep 3
 for svc in tor@default postgresql apache2 torwatch-web torwatch-crawler; do
   printf '  %-18s %s\n' "$svc" "$(systemctl is-active "$svc" || true)"
 done
+
+# --- Autoteste: o TorWatch precisa responder em cada porta ---
+check() {  # check <descrição> <url>
+  local code
+  code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${SERVER_NAME}" "$2" || true)"
+  if [[ "$code" == "200" ]]; then printf '  OK    %-34s %s\n' "$1" "$2"
+  else printf '  FALHA %-34s %s (HTTP %s)\n' "$1" "$2" "${code:-sem resposta}"; CHECK_FAIL=1; fi
+}
+CHECK_FAIL=0
+echo; echo "Autoteste:"
+check "Gunicorn (app)" "http://127.0.0.1:8000/healthz"
+if [[ "$ORIGIN_TLS" == "1" && "$LISTEN_PORT" != "80" ]]; then
+  check "Apache porta ${LISTEN_PORT} (HTTPS)" "https://127.0.0.1:${LISTEN_PORT}/healthz"
+else
+  check "Apache porta ${LISTEN_PORT} (HTTP)" "http://127.0.0.1:${LISTEN_PORT}/healthz"
+fi
+if [[ "$LISTEN_PORT" != "80" && "$LISTEN_PORT" != "443" ]]; then
+  check "Apache porta 80 (HTTP)" "http://127.0.0.1/healthz"
+fi
+if [[ "$CHECK_FAIL" == "1" ]]; then
+  warn "autoteste falhou. Diagnóstico:"
+  apache2ctl -S 2>&1 | sed 's/^/    /' || true
+  journalctl -u torwatch-web -n 20 --no-pager 2>&1 | sed 's/^/    /' || true
+fi
 cat <<EOF
 
 TorWatch instalado com sucesso.

@@ -27,6 +27,9 @@ sudoers, Apache e os serviços systemd, e por fim pede a senha do primeiro admin
 Rodar o mesmo comando de novo **atualiza** a aplicação sem apagar dados.
 
 **No roteador/NAT:** encaminhe a porta TCP **8015** externa para a 8015 do servidor.
+A porta **80** do servidor também serve o TorWatch em HTTP (útil se o NAT apontar para a 80 ou se o Cloudflare
+estiver em modo *Flexible*), e o site padrão do Debian é desativado. No fim da instalação um autoteste confere
+se o TorWatch responde no Gunicorn, na 8015 e na 80.
 **No Cloudflare:** DNS `cti` com proxy ligado (nuvem laranja), Origin Rule `cti.eduardobecker.com.br → porta 8015`,
 e SSL/TLS em **Full** (com o certificado autoassinado gerado) ou **Full (strict)** usando um *Origin Certificate*
 do Cloudflare passado com `--cert/--key`.
@@ -108,7 +111,7 @@ Instalação a partir de um clone local: `sudo ./install.sh` (mesmas opções).
 ├── install.sh                        instalação/atualização no Debian 13
 ├── deploy.sh                         bootstrap usado pelo curl
 └── deploy/
-    ├── apache/torwatch.conf          → /etc/apache2/sites-available/torwatch.conf
+    ├── apache/torwatch-common.conf   → /etc/apache2/ (headers, estáticos, proxy; o site é gerado)
     ├── systemd/torwatch-web.service  → /etc/systemd/system/
     ├── systemd/torwatch-crawler.service
     ├── tor/torrc.snippet             → anexado a /etc/tor/torrc
