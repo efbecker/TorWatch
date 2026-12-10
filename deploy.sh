@@ -2,10 +2,12 @@
 # =============================================================================
 # TorWatch - deploy em um comando (Debian 13+). Instala ou atualiza.
 #
-#   curl -fsSL https://raw.githubusercontent.com/efbecker/TorWatch/main/deploy.sh \
-#     | sudo bash -s -- --server-name cti.seudominio.com.br
+#   curl -fsSL https://raw.githubusercontent.com/efbecker/TorWatch/main/deploy.sh | sudo bash
 #
-# Opções repassadas ao install.sh: --server-name, --admin-user, --cert, --key
+# Padrão: cti.eduardobecker.com.br atrás de NAT + Cloudflare, Apache HTTPS na
+# porta 8015 (Origin Rule do Cloudflare reescrevendo a porta para 8015).
+# Opções repassadas ao install.sh: --server-name, --port, --no-tls,
+#   --no-cloudflare, --admin-user, --cert, --key
 # Variáveis: TORWATCH_REF (branch/tag, padrão main)
 #            TORWATCH_REPO (padrão https://github.com/efbecker/TorWatch.git)
 #            TORWATCH_ADMIN_PASSWORD (senha do 1º admin sem prompt)
@@ -16,7 +18,7 @@ REPO="${TORWATCH_REPO:-https://github.com/efbecker/TorWatch.git}"
 REF="${TORWATCH_REF:-main}"
 SRC="/usr/local/src/torwatch"
 
-[[ $EUID -eq 0 ]] || { echo "Execute com sudo: curl ... | sudo bash -s -- [opções]" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || { echo "Execute com sudo: curl ... | sudo bash  (ou: sudo bash -s -- [opções])" >&2; exit 1; }
 
 echo "[torwatch] Preparando deploy (${REPO} @ ${REF})..."
 export DEBIAN_FRONTEND=noninteractive

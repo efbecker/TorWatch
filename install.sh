@@ -3,8 +3,15 @@
 # TorWatch - instalação/atualização automatizada para Debian 13 (Trixie)+
 #
 # Uso (a partir do diretório do repositório):
-#   sudo ./install.sh [--server-name cti.exemplo.com.br] [--admin-user admin]
+#   sudo ./install.sh [--server-name cti.eduardobecker.com.br] [--port 8015]
+#                     [--admin-user admin] [--no-tls] [--no-cloudflare]
 #                     [--cert /caminho/fullchain.pem --key /caminho/privkey.pem]
+#
+# Padrão: atrás de NAT + Cloudflare (Origin Rule reescrevendo a porta para
+# 8015), Apache escutando HTTPS na 8015 e IP real via CF-Connecting-IP.
+#   --port 443      instalação "normal" exposta direto (com redirect 80->443)
+#   --no-tls        origem em HTTP puro (Cloudflare SSL/TLS em modo Flexible)
+#   --no-cloudflare não confia em cabeçalhos do Cloudflare para o IP real
 #
 # Idempotente: rodar novamente atualiza código, dependências e schema, sem
 # apagar dados nem recriar o administrador.
@@ -21,7 +28,10 @@ ENV_FILE="${ETC_DIR}/torwatch.env"
 DB_NAME="torwatch"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-SERVER_NAME="${TORWATCH_SERVER_NAME:-$(hostname -f 2>/dev/null || hostname)}"
+SERVER_NAME="${TORWATCH_SERVER_NAME:-cti.eduardobecker.com.br}"
+LISTEN_PORT="${TORWATCH_PORT:-8015}"
+ORIGIN_TLS="${TORWATCH_ORIGIN_TLS:-1}"
+CLOUDFLARE="${TORWATCH_CLOUDFLARE:-1}"
 ADMIN_USER="${TORWATCH_ADMIN_USER:-admin}"
 CERT_FILE="${TORWATCH_CERT_FILE:-}"
 KEY_FILE="${TORWATCH_KEY_FILE:-}"
@@ -37,7 +47,10 @@ while [[ $# -gt 0 ]]; do
     --admin-user)  ADMIN_USER="$2"; shift 2 ;;
     --cert)        CERT_FILE="$2"; shift 2 ;;
     --key)         KEY_FILE="$2"; shift 2 ;;
-    -h|--help)     sed -n '2,13p' "$0"; exit 0 ;;
+    --port)        LISTEN_PORT="$2"; shift 2 ;;
+    --no-tls)      ORIGIN_TLS=0; shift ;;
+    --no-cloudflare) CLOUDFLARE=0; shift ;;
+    -h|--help)     sed -n '2,21p' "$0"; exit 0 ;;
     *) die "opção desconhecida: $1" ;;
   esac
 done
@@ -45,6 +58,7 @@ done
 [[ $EUID -eq 0 ]] || die "execute como root (sudo)."
 [[ -f "${SRC_DIR}/schema.sql" && -d "${SRC_DIR}/torwatch" ]] || die "rode a partir do diretório do repositório."
 [[ "$SERVER_NAME" =~ ^[A-Za-z0-9.-]+$ ]] || die "--server-name inválido: ${SERVER_NAME}"
+[[ "$LISTEN_PORT" =~ ^[0-9]{2,5}$ && "$LISTEN_PORT" -le 65535 ]] || die "--port inválida."
 [[ "$ADMIN_USER" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$ ]] || die "--admin-user inválido."
 
 if [[ -r /etc/os-release ]]; then
@@ -61,7 +75,7 @@ log "1/9 Instalando pacotes (apache2, postgresql, tor, python3)..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
-  apache2 postgresql postgresql-contrib tor sudo openssl ca-certificates \
+  apache2 postgresql postgresql-contrib tor sudo openssl ca-certificates curl \
   python3 python3-venv python3-pip python3-dev rsync >/dev/null
 
 # -----------------------------------------------------------------------------
@@ -153,31 +167,79 @@ systemctl enable tor >/dev/null 2>&1 || true
 systemctl restart tor@default
 
 # -----------------------------------------------------------------------------
-log "8/9 Configurando Apache (HTTPS + headers + proxy reverso)..."
-if [[ -z "$CERT_FILE" || -z "$KEY_FILE" ]]; then
-  CERT_DIR=/etc/ssl/torwatch
-  CERT_FILE="${CERT_DIR}/torwatch.crt"
-  KEY_FILE="${CERT_DIR}/torwatch.key"
-  if [[ ! -f "$CERT_FILE" ]]; then
-    install -d -m 0750 "$CERT_DIR"
-    openssl req -x509 -newkey rsa:3072 -sha256 -days 825 -nodes \
-      -keyout "$KEY_FILE" -out "$CERT_FILE" -subj "/CN=${SERVER_NAME}" \
-      -addext "subjectAltName=DNS:${SERVER_NAME}" >/dev/null 2>&1
-    chmod 0600 "$KEY_FILE"
-    warn "certificado autoassinado gerado em ${CERT_DIR}. Troque por um certificado da sua CA (--cert/--key)."
+log "8/9 Configurando Apache (porta ${LISTEN_PORT}, TLS=${ORIGIN_TLS}, Cloudflare=${CLOUDFLARE})..."
+if [[ "$ORIGIN_TLS" == "1" ]]; then
+  if [[ -z "$CERT_FILE" || -z "$KEY_FILE" ]]; then
+    CERT_DIR=/etc/ssl/torwatch
+    CERT_FILE="${CERT_DIR}/torwatch.crt"
+    KEY_FILE="${CERT_DIR}/torwatch.key"
+    if [[ ! -f "$CERT_FILE" ]]; then
+      install -d -m 0750 "$CERT_DIR"
+      openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes \
+        -keyout "$KEY_FILE" -out "$CERT_FILE" -subj "/CN=${SERVER_NAME}" \
+        -addext "subjectAltName=DNS:${SERVER_NAME}" >/dev/null 2>&1
+      chmod 0600 "$KEY_FILE"
+      warn "certificado autoassinado gerado em ${CERT_DIR} (OK no Cloudflare SSL 'Full'; para 'Full (strict)' use um Origin Certificate do Cloudflare via --cert/--key)."
+    fi
   fi
+  [[ -f "$CERT_FILE" && -f "$KEY_FILE" ]] || die "certificado/chave não encontrados."
+  a2enmod -q ssl >/dev/null
 fi
-[[ -f "$CERT_FILE" && -f "$KEY_FILE" ]] || die "certificado/chave não encontrados."
-a2enmod -q ssl headers proxy proxy_http rewrite >/dev/null
-sed -e "s|@@SERVER_NAME@@|${SERVER_NAME}|g" \
+a2enmod -q headers proxy proxy_http rewrite remoteip >/dev/null
+
+# --- IP real do visitante vindo do Cloudflare (mod_remoteip) ---
+CF_CONF=/etc/apache2/conf-available/torwatch-cloudflare.conf
+if [[ "$CLOUDFLARE" == "1" ]]; then
+  CF_IPS="$( { curl -fsS --max-time 10 https://www.cloudflare.com/ips-v4; echo; \
+               curl -fsS --max-time 10 https://www.cloudflare.com/ips-v6; echo; } 2>/dev/null \
+             | grep -E '^[0-9a-fA-F:.]+/[0-9]+$' || true)"
+  if [[ -z "$CF_IPS" ]]; then
+    warn "não foi possível baixar as faixas do Cloudflare; usando lista embutida."
+    CF_IPS="$(cat "${APP_DIR}/deploy/apache/cloudflare-ips.txt")"
+  fi
+  {
+    echo "# Gerado pelo install.sh - IP real do visitante via Cloudflare"
+    echo "RemoteIPHeader CF-Connecting-IP"
+    while read -r net; do [[ -n "$net" ]] && echo "RemoteIPTrustedProxy ${net}"; done <<< "$CF_IPS"
+  } > "$CF_CONF"
+  a2enconf -q torwatch-cloudflare >/dev/null
+else
+  a2disconf -q torwatch-cloudflare >/dev/null 2>&1 || true
+  rm -f "$CF_CONF"
+fi
+
+# --- VirtualHost a partir do template ---
+TPL="${APP_DIR}/deploy/apache/torwatch.conf"
+SITE=/etc/apache2/sites-available/torwatch.conf
+tmp="$(mktemp)"
+cp "$TPL" "$tmp"
+if [[ "$ORIGIN_TLS" == "1" ]]; then
+  sed -i '/#@@PLAIN_BEGIN/,/#@@PLAIN_END/d' "$tmp"
+else
+  sed -i '/#@@TLS_BEGIN/,/#@@TLS_END/d' "$tmp"
+fi
+# Redirect 80->443 só faz sentido numa instalação exposta direto na 443
+if [[ "$LISTEN_PORT" != "443" ]]; then
+  sed -i '/#@@REDIRECT_BEGIN/,/#@@REDIRECT_END/d' "$tmp"
+fi
+# Porta não padrão precisa de Listen próprio (80/443 já estão em ports.conf)
+if [[ "$LISTEN_PORT" == "80" || "$LISTEN_PORT" == "443" ]]; then
+  LISTEN_LINE=""
+else
+  LISTEN_LINE="Listen ${LISTEN_PORT}"
+fi
+sed -e "s|@@LISTEN@@|${LISTEN_LINE}|g" \
+    -e "s|@@PORT@@|${LISTEN_PORT}|g" \
+    -e "s|@@SERVER_NAME@@|${SERVER_NAME}|g" \
     -e "s|@@CERT_FILE@@|${CERT_FILE}|g" \
     -e "s|@@KEY_FILE@@|${KEY_FILE}|g" \
-    "${APP_DIR}/deploy/apache/torwatch.conf" > /etc/apache2/sites-available/torwatch.conf
+    -e '/#@@/d' "$tmp" > "$SITE"
+rm -f "$tmp"
 a2dissite -q 000-default >/dev/null 2>&1 || true
 a2ensite -q torwatch >/dev/null
 apache2ctl configtest
 systemctl enable apache2 >/dev/null
-systemctl reload-or-restart apache2
+systemctl restart apache2
 
 # -----------------------------------------------------------------------------
 log "9/9 Instalando e iniciando serviços systemd..."
@@ -196,7 +258,7 @@ done
 cat <<EOF
 
 TorWatch instalado com sucesso.
-  URL:           https://${SERVER_NAME}/
+  URL:           https://${SERVER_NAME}/   (origem: porta ${LISTEN_PORT}, TLS=${ORIGIN_TLS})
   Administrador: ${ADMIN_USER}
   Configuração:  ${ENV_FILE}
   Logs:          journalctl -u torwatch-web -u torwatch-crawler -f

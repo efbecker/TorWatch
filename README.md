@@ -11,40 +11,50 @@ Python 3 (Flask + Gunicorn) · worker crawler em systemd · Tor nativo (`apt ins
 
 ## Deploy em um comando
 
-Em um Debian 13 (Trixie) ou superior, recém-instalado, como root:
+Em um Debian 13 (Trixie) ou superior, como root:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/efbecker/TorWatch/main/deploy.sh \
-  | sudo bash -s -- --server-name cti.seudominio.com.br
+curl -fsSL https://raw.githubusercontent.com/efbecker/TorWatch/main/deploy.sh | sudo bash
 ```
 
-O script instala os pacotes, cria o usuário de sistema `torwatch`, configura PostgreSQL, Tor (ControlPort + cookie),
-sudoers, Apache com HTTPS e os serviços systemd, e por fim pede a senha do primeiro administrador
-(usuário `admin`). Rodar o mesmo comando de novo **atualiza** a aplicação sem apagar dados.
+O padrão já é o cenário de produção: **`cti.eduardobecker.com.br` atrás de NAT + Cloudflare**, com a Origin Rule
+do Cloudflare reescrevendo a porta para **8015**. O Apache escuta HTTPS na 8015 e o IP real de quem acessa vem
+do cabeçalho `CF-Connecting-IP` (mod_remoteip, aceito só das faixas do Cloudflare). Assim o bloqueio por força
+bruta, a auditoria e os logs registram o IP do visitante, não o do Cloudflare.
 
-Opções:
+O script instala os pacotes, cria o usuário de sistema `torwatch`, configura PostgreSQL, Tor (ControlPort + cookie),
+sudoers, Apache e os serviços systemd, e por fim pede a senha do primeiro administrador (usuário `admin`).
+Rodar o mesmo comando de novo **atualiza** a aplicação sem apagar dados.
+
+**No roteador/NAT:** encaminhe a porta TCP **8015** externa para a 8015 do servidor.
+**No Cloudflare:** DNS `cti` com proxy ligado (nuvem laranja), Origin Rule `cti.eduardobecker.com.br → porta 8015`,
+e SSL/TLS em **Full** (com o certificado autoassinado gerado) ou **Full (strict)** usando um *Origin Certificate*
+do Cloudflare passado com `--cert/--key`.
+
+Opções (passe com `sudo bash -s -- <opções>`):
 
 | Opção / variável | Descrição |
 |---|---|
-| `--server-name NOME` | Nome DNS do painel (padrão: `hostname -f`) |
+| `--server-name NOME` | Nome DNS do painel (padrão: `cti.eduardobecker.com.br`) |
+| `--port N` | Porta em que o Apache escuta (padrão: `8015`). Com `443` também cria o redirect 80→443 |
+| `--no-tls` | Origem em HTTP puro, para Cloudflare SSL/TLS em modo *Flexible* (não recomendado) |
+| `--no-cloudflare` | Não confia em `CF-Connecting-IP` (servidor exposto direto, sem Cloudflare) |
 | `--admin-user USUARIO` | Nome do primeiro administrador (padrão: `admin`) |
-| `--cert ARQ --key ARQ` | Certificado e chave da sua CA. Sem isso, um certificado autoassinado é gerado |
+| `--cert ARQ --key ARQ` | Certificado e chave (ex.: Origin Certificate do Cloudflare). Sem isso, gera um autoassinado |
 | `TORWATCH_ADMIN_PASSWORD` | Senha do primeiro admin sem prompt interativo (ex.: automação) |
 | `TORWATCH_REF` | Branch ou tag a instalar (padrão: `main`) |
 
-Exemplo com certificado próprio e senha não interativa:
+Exemplo com Origin Certificate do Cloudflare (modo Full strict):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/efbecker/TorWatch/main/deploy.sh \
-  | sudo TORWATCH_ADMIN_PASSWORD='Troque#Esta2026!' bash -s -- \
-      --server-name cti.seudominio.com.br \
-      --cert /etc/ssl/private/cti.pem --key /etc/ssl/private/cti.key
+  | sudo bash -s -- --cert /etc/ssl/cloudflare/cti.pem --key /etc/ssl/cloudflare/cti.key
 ```
 
 Sem terminal interativo e sem `TORWATCH_ADMIN_PASSWORD`, uma senha temporária é gerada e exibida uma única vez;
 a troca é obrigatória no primeiro login.
 
-Instalação a partir de um clone local: `sudo ./install.sh --server-name cti.seudominio.com.br`.
+Instalação a partir de um clone local: `sudo ./install.sh` (mesmas opções).
 
 > **OPSEC:** suba a VM em VLAN/DMZ isolada da rede de produção e com saída para a internet por um IP fora do
 > bloco principal do datacenter.
