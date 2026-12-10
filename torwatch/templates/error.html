@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Erro {{ error.code }}{% endblock %}
+{% block content %}
+<div class="narrow center">
+  <h1 class="err-code">{{ error.code }}</h1>
+  <p>{{ error.description if error.code in (400, 403) else error.name }}</p>
+  <a class="btn" href="{{ url_for('main.dashboard') }}">Voltar ao início</a>
+</div>
+{% endblock %}

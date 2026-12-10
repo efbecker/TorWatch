@@ -1,0 +1,7 @@
+# /etc/sudoers.d/torwatch — permite ao usuário da aplicação APENAS
+# iniciar/reiniciar/parar o serviço tor@default, sem senha.
+Cmnd_Alias TORWATCH_TOR = /usr/bin/systemctl start tor@default, \
+                          /usr/bin/systemctl restart tor@default, \
+                          /usr/bin/systemctl stop tor@default
+Defaults:torwatch !requiretty
+torwatch ALL=(root) NOPASSWD: TORWATCH_TOR

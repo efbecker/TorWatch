@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Watchlist{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Watchlist</h1>
+  <form method="post" action="{{ url_for('watch.rule_rescan') }}" data-confirm="Reprocessar todas as páginas indexadas contra a watchlist atual?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn btn-sm" type="submit">Reaplicar no acervo</button>
+  </form>
+</div>
+<form class="card form-row" method="post" action="{{ url_for('watch.rule_create') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Tipo
+    <select name="kind" required>
+      {% for k in kinds %}<option value="{{ k }}">{{ k|kind_label }}</option>{% endfor %}
+    </select></label>
+  <label class="grow">Valor
+    <input type="text" name="value" required maxlength="200" placeholder="ex.: 200.10.20.0/22 · meudatacenter.com.br · AS12345 · nome do cliente"></label>
+  <label>Severidade
+    <select name="severity">{% for s in severities %}<option value="{{ s }}" {{ 'selected' if s == 'medium' }}>{{ s|severity_label }}</option>{% endfor %}</select></label>
+  <label class="grow">Observações <input type="text" name="notes" maxlength="500"></label>
+  <button class="btn btn-primary" type="submit">Adicionar</button>
+</form>
+<p class="muted small">Bloco IP/CIDR usa o operador <code>&lt;&lt;=</code> do PostgreSQL sobre os IPs extraídos. ASN procura menções como <code>AS12345</code>/<code>ASN 12345</code> no texto; para detectar IPs do ASN, cadastre também os blocos CIDR anunciados por ele.</p>
+
+<table class="table">
+  <thead><tr><th>Tipo</th><th>Valor</th><th>Severidade</th><th>Alertas</th><th>Criada por</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rules %}
+  <tr class="{{ 'row-off' if not r.enabled }}">
+    <td>{{ r.kind|kind_label }}</td>
+    <td class="mono">{{ r.value }}{% if r.notes %}<div class="small muted">{{ r.notes }}</div>{% endif %}</td>
+    <td><span class="sev sev-{{ r.severity }}">{{ r.severity|severity_label }}</span></td>
+    <td>{{ r.alerts }}</td>
+    <td class="small">{{ r.created_by_name or '—' }}<br><span class="muted">{{ r.created_at|dt }}</span></td>
+    <td>{{ 'Ativa' if r.enabled else 'Pausada' }}</td>
+    <td class="actions">
+      <form method="post" action="{{ url_for('watch.rule_toggle', rule_id=r.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-sm" type="submit">{{ 'Pausar' if r.enabled else 'Ativar' }}</button></form>
+      <form method="post" action="{{ url_for('watch.rule_delete', rule_id=r.id) }}" data-confirm="Excluir a regra e todos os alertas associados?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-sm btn-danger" type="submit">Excluir</button></form>
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="muted">Nenhuma regra cadastrada.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

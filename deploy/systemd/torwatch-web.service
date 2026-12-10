@@ -1,0 +1,32 @@
+[Unit]
+Description=TorWatch - aplicação web (Gunicorn)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=torwatch
+Group=torwatch
+SupplementaryGroups=debian-tor
+WorkingDirectory=/opt/torwatch/app
+EnvironmentFile=/etc/torwatch/torwatch.env
+ExecStart=/opt/torwatch/venv/bin/gunicorn --bind 127.0.0.1:8000 --workers 3 --threads 4 \
+    --timeout 120 --forwarded-allow-ips 127.0.0.1 --access-logfile - --error-logfile - wsgi:app
+Restart=on-failure
+RestartSec=5
+
+# Endurecimento (o sudo usado para controlar o tor exige NoNewPrivileges=no,
+# por isso o sandbox aqui é mais brando que o do crawler)
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictRealtime=yes
+LockPersonality=yes
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

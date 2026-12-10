@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Alertas{% endblock %}
+{% block content %}
+<h1>Alertas</h1>
+<form class="filters" method="get">
+  <select name="status">
+    {% for v, l in [('open','Abertos'),('new','Novos'),('in_review','Em Análise'),('resolved','Resolvidos'),('all','Todos')] %}
+    <option value="{{ v }}" {{ 'selected' if status == v }}>{{ l }}</option>{% endfor %}
+  </select>
+  <select name="severity"><option value="">Todas as severidades</option>
+    {% for s in severities %}<option value="{{ s }}" {{ 'selected' if severity == s }}>{{ s|severity_label }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-sm" type="submit">Filtrar</button>
+</form>
+{% for a in alerts %}
+<article class="alert-card sev-border-{{ a.severity }}">
+  <header>
+    <span class="sev sev-{{ a.severity }}">{{ a.severity|severity_label }}</span>
+    <strong>{{ a.kind|kind_label }}:</strong> <span class="mono">{{ a.rule_value }}</span>
+    → <span class="mono hl">{{ a.matched_value }}</span>
+    <span class="badge st-{{ a.status }}">{{ a.status|status_label }}</span>
+    <span class="muted small right">{{ a.created_at|dt }}</span>
+  </header>
+  <p class="context">{{ a.context }}</p>
+  <div class="mono small break"><a href="{{ url_for('main.page_view', page_id=a.page_id) }}">{{ a.title or '(sem título)' }}</a> · {{ a.url }}</div>
+  {% if a.notes %}<p class="small"><strong>Notas:</strong> {{ a.notes }}</p>{% endif %}
+  {% if a.updated_by_name %}<p class="small muted">Atualizado por {{ a.updated_by_name }} em {{ a.updated_at|dt }}{% if a.webhook_sent %} · webhook enviado{% endif %}</p>{% endif %}
+  <form method="post" action="{{ url_for('watch.alert_status', alert_id=a.id) }}" class="form-row small-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <input type="text" name="notes" placeholder="nota de triagem (opcional)" maxlength="2000" class="grow">
+    <button class="btn btn-sm" name="status" value="in_review">Em Análise</button>
+    <button class="btn btn-sm btn-primary" name="status" value="resolved">Resolver</button>
+    {% if a.status != 'new' %}<button class="btn btn-sm btn-ghost" name="status" value="new">Reabrir</button>{% endif %}
+  </form>
+</article>
+{% else %}<p class="muted">Nenhum alerta neste filtro.</p>{% endfor %}
+{% endblock %}

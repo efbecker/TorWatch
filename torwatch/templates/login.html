@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Login{% endblock %}
+{% block body_class %}login-page{% endblock %}
+{% block main_class %}login-wrap{% endblock %}
+{% block content %}
+<div class="login-card">
+  <div class="login-brand"><span class="brand-mark big" aria-hidden="true"></span>
+    <h1>TorWatch</h1><p>Threat Intelligence · Rede Tor</p></div>
+  <form method="post" action="{{ url_for('auth.login') }}" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ login_csrf }}">
+    <label>Usuário
+      <input type="text" name="username" required maxlength="64" autocomplete="username" autofocus>
+    </label>
+    <label>Senha
+      <input type="password" name="password" required maxlength="256" autocomplete="current-password">
+    </label>
+    <button class="btn btn-primary btn-block" type="submit">Entrar</button>
+  </form>
+  <p class="muted small">Acesso restrito e auditado. Após 5 tentativas falhas, o acesso é bloqueado temporariamente.</p>
+</div>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Domínios{% endblock %}
+{% block content %}
+<h1>Domínios .onion</h1>
+<form class="filters" method="get"><input type="search" name="q" value="{{ q }}" placeholder="filtrar domínio" maxlength="70">
+  <button class="btn btn-sm" type="submit">Filtrar</button></form>
+<table class="table compact">
+  <thead><tr><th>Domínio</th><th>Páginas</th><th>Descoberto</th><th>Visto por último</th><th>Coletado com sucesso</th></tr></thead>
+  <tbody>
+  {% for d in domains %}
+  <tr><td class="mono small break">{% if d.pages %}<a href="{{ url_for('main.search', domain=d.host) }}">{{ d.host }}</a>{% else %}{{ d.host }}{% endif %}</td>
+    <td>{{ d.pages }}</td><td class="small">{{ d.first_seen_at|dt }}</td><td class="small">{{ d.last_seen_at|ago }}</td>
+    <td class="small">{{ d.last_ok_at|dt }}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Nenhum domínio descoberto.</td></tr>{% endfor %}
+  </tbody>
+</table>
+<p class="muted small">Exibindo até 300 domínios.</p>
+{% endblock %}

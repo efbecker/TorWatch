@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "partials/pagination.html" import pager %}
+{% block title %}Auditoria{% endblock %}
+{% block content %}
+<h1>Administração</h1>
+{% include "admin/_nav.html" %}
+<form class="filters" method="get">
+  <select name="action"><option value="">Todas as ações</option>
+    {% for a in actions %}<option value="{{ a }}" {{ 'selected' if a == action }}>{{ a }}</option>{% endfor %}</select>
+  <input type="text" name="user" value="{{ username }}" placeholder="usuário" maxlength="64">
+  <button class="btn btn-sm" type="submit">Filtrar</button>
+  <span class="muted small">{{ total }} registro(s)</span>
+</form>
+<table class="table compact">
+  <thead><tr><th>Data/hora</th><th>Usuário</th><th>IP</th><th>Ação</th><th>Detalhes</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr><td class="small nowrap">{{ r.created_at|dt('%d/%m/%Y %H:%M:%S') }}</td><td>{{ r.username or '—' }}</td>
+    <td class="mono small">{{ r.ip or '' }}</td><td><span class="badge">{{ r.action }}</span></td>
+    <td class="mono small break">{{ r.details|tojson }}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Sem registros.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{{ pager(page, pages, 'admin.audit_view') }}
+{% endblock %}

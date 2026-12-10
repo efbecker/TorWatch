@@ -1,0 +1,238 @@
+"""Testes de integração (requer PostgreSQL de teste).
+
+  TORWATCH_DATABASE_URL=postgresql:///torwatch_test TORWATCH_COOKIE_SECURE=false \
+      python -m pytest -q tests
+"""
+import os
+import re
+
+import pytest
+
+os.environ.setdefault("TORWATCH_COOKIE_SECURE", "false")
+os.environ.setdefault("TORWATCH_SECRET_KEY", "test")
+os.environ.setdefault("TORWATCH_TRUSTED_PROXIES", "0")
+
+from pathlib import Path  # noqa: E402
+
+from torwatch import create_app, db, security  # noqa: E402
+from torwatch.crawler import fetcher, parser, worker  # noqa: E402
+from torwatch.crawler.urls import normalize_onion_url  # noqa: E402
+
+ONION = "a" * 50 + "bcdefg"  # 56 chars base32
+ONION2 = "b" * 50 + "cdefgh"
+SEED = f"http://{ONION}.onion/"
+PASSWORD = "Sup3r$enhaForte!"
+
+
+@pytest.fixture(autouse=True)
+def clean_db():
+    sql = (Path(__file__).resolve().parent.parent / "schema.sql").read_text()
+    with db.connection() as conn:
+        conn.execute(sql)
+        conn.execute("""TRUNCATE users, sessions, login_attempts, audit_log, sources, domains,
+                        crawl_queue, pages, watchlist_rules, alerts, crawler_heartbeat
+                        RESTART IDENTITY CASCADE""")
+    db.execute("INSERT INTO users (username, password_hash, role) VALUES ('admin', %s, 'admin')",
+               (security.hash_password(PASSWORD),))
+    db.execute("INSERT INTO users (username, password_hash, role) VALUES ('ana', %s, 'analyst')",
+               (security.hash_password(PASSWORD),))
+    yield
+
+
+@pytest.fixture
+def app():
+    return create_app(testing=True)
+
+
+def _login(client, username="admin", password=PASSWORD):
+    page = client.get("/login")
+    token = re.search(r'name="csrf_token" value="([0-9a-f]+)"', page.text).group(1)
+    return client.post("/login", data={"username": username, "password": password, "csrf_token": token})
+
+
+def _csrf(client):
+    html = client.get("/").text
+    return re.search(r'name="csrf-token" content="([0-9a-f]+)"', html).group(1)
+
+
+# ---------------------------------------------------------------------------
+def test_requires_login(app):
+    c = app.test_client()
+    assert c.get("/").status_code == 302
+    assert c.get("/api/tor/status").status_code == 401
+
+
+def test_login_logout_and_headers(app):
+    c = app.test_client()
+    r = _login(c)
+    assert r.status_code == 302 and r.headers["Location"].endswith("/")
+    cookie = r.headers.get("Set-Cookie", "")
+    assert "HttpOnly" in cookie and "SameSite=Strict" in cookie
+    r = c.get("/")
+    assert r.status_code == 200
+    assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
+    assert r.headers["X-Frame-Options"] == "DENY"
+    token = _csrf(c)
+    assert c.post("/logout", data={"csrf_token": token}).status_code == 302
+    assert c.get("/").status_code == 302
+
+
+def test_login_csrf_required(app):
+    c = app.test_client()
+    c.get("/login")
+    r = c.post("/login", data={"username": "admin", "password": PASSWORD, "csrf_token": "x"})
+    assert r.status_code == 400
+
+
+def test_post_without_csrf_rejected(app):
+    c = app.test_client()
+    _login(c)
+    r = c.post("/watchlist/nova", data={"kind": "keyword", "value": "acme"})
+    assert r.status_code == 400
+
+
+def test_bruteforce_lockout(app):
+    c = app.test_client()
+    for _ in range(5):
+        _login(c, password="errada")
+    # Senha correta agora deve falhar (conta e IP bloqueados)
+    r = _login(c)
+    assert r.headers["Location"].endswith("/login")
+    locked = db.scalar("SELECT locked_until IS NOT NULL FROM users WHERE username='admin'")
+    assert locked
+    assert db.scalar("SELECT count(*) FROM audit_log WHERE action='login_failed'") >= 5
+
+
+def test_analyst_cannot_admin(app):
+    c = app.test_client()
+    _login(c, "ana")
+    assert c.get("/admin/usuarios").status_code == 403
+    token = _csrf(c)
+    r = c.post("/api/tor/newnym", headers={"X-CSRF-Token": token})
+    assert r.status_code == 403
+
+
+def test_admin_creates_user_and_forced_password_change(app):
+    c = app.test_client()
+    _login(c)
+    token = _csrf(c)
+    r = c.post("/admin/usuarios/novo", data={"csrf_token": token, "username": "joao",
+                                             "password": "fraca", "role": "analyst"})
+    assert db.scalar("SELECT count(*) FROM users WHERE username='joao'") == 0
+    r = c.post("/admin/usuarios/novo", data={"csrf_token": token, "username": "joao",
+                                             "password": "Analista#Seg2026!", "role": "analyst"})
+    assert r.status_code == 302
+    c2 = app.test_client()
+    _login(c2, "joao", "Analista#Seg2026!")
+    r = c2.get("/")
+    assert r.status_code == 302 and "/conta/senha" in r.headers["Location"]
+
+
+def test_watchlist_cidr_and_search(app):
+    c = app.test_client()
+    _login(c)
+    token = _csrf(c)
+    c.post("/watchlist/nova", data={"csrf_token": token, "kind": "cidr", "value": "200.10.20.0/22",
+                                    "severity": "critical"})
+    c.post("/watchlist/nova", data={"csrf_token": token, "kind": "keyword", "value": "Acme Datacenter",
+                                    "severity": "high"})
+    c.post("/watchlist/nova", data={"csrf_token": token, "kind": "asn", "value": "as 64512"})
+    c.post("/watchlist/nova", data={"csrf_token": token, "kind": "domain", "value": "acme.com.br"})
+    assert db.scalar("SELECT count(*) FROM watchlist_rules") == 4
+
+    c.post("/fontes/nova", data={"csrf_token": token, "url": SEED, "max_depth": "2",
+                                 "same_domain_only": "0", "recrawl_hours": "24"})
+    assert db.scalar("SELECT count(*) FROM sources") == 1
+
+    html = f"""<html><head><title>Leak dump</title><script>alert(1)</script></head><body>
+      <p>Vendendo acesso RDP da ACME datacenter, servidores 200.10.21.47 e 8.8.8.8, 10.0.0.1.</p>
+      <p>Contato: vendedor@acme.com.br — ASN 64512 — CVE-2024-3400</p>
+      <p>hash 5d41402abc4b2a76b9719d911017c592</p>
+      <a href="/page2">next</a> <a href="http://{ONION2}.onion/x#frag">other</a>
+      <a href="https://example.com/">clear</a></body></html>"""
+
+    def fake_fetch(_session, url, _timeout, _max):
+        return {"url": url, "status": 200, "content_type": "text/html", "size": len(html),
+                "sha256": "0" * 64, "body": html}
+
+    fetcher.fetch = fake_fetch
+    w = worker.Worker()
+    w.schedule_sources()
+    item = w.claim()
+    assert item["url"] == SEED
+    w.process(item)
+
+    page = db.query_one("SELECT * FROM pages")
+    assert page["title"] == "Leak dump"
+    assert "alert(1)" not in page["content"]
+    ips = {str(r["ip"]) for r in db.query("SELECT ip FROM page_ips")}
+    assert ips == {"200.10.21.47", "8.8.8.8"}
+    kinds = {r["kind"] for r in db.query("SELECT kind FROM page_indicators")}
+    assert {"email", "cve", "md5"} <= kinds
+    queued = {r["url"]: r["depth"] for r in db.query("SELECT url, depth FROM crawl_queue")}
+    assert queued[f"http://{ONION}.onion/page2"] == 1
+    assert queued[f"http://{ONION2}.onion/x"] == 1
+    assert not any("example.com" in u for u in queued)
+
+    alerts = db.query("""SELECT r.kind, a.matched_value FROM alerts a
+                         JOIN watchlist_rules r ON r.id = a.rule_id""")
+    kinds = {a["kind"] for a in alerts}
+    assert kinds == {"cidr", "keyword", "asn", "domain"}, alerts
+
+    r = c.get("/pesquisa", query_string={"q": "200.10.20.0/22"})
+    assert "Leak dump" in r.text and "200.10.21.47" in r.text
+    r = c.get("/pesquisa", query_string={"q": '"rdp da acme"'})
+    assert "Leak dump" in r.text and "<mark>" in r.text
+    r = c.get("/pesquisa", query_string={"q": "inexistente"})
+    assert "Nenhum resultado" in r.text
+    assert db.scalar("SELECT count(*) FROM audit_log WHERE action='search'") == 3
+
+    r = c.get(f"/pagina/{page['id']}")
+    assert r.status_code == 200 and "<script>" not in r.text.split("<main")[1].split("</main>")[0]
+
+    # Triagem
+    alert_id = db.scalar("SELECT id FROM alerts LIMIT 1")
+    c.post(f"/alertas/{alert_id}/status", data={"csrf_token": token, "status": "resolved"})
+    assert db.scalar("SELECT status FROM alerts WHERE id=%s", (alert_id,)) == "resolved"
+
+    # Páginas que renderizam
+    for path in ("/", "/alertas", "/watchlist", "/fontes", "/fila", "/dominios",
+                 "/admin/usuarios", "/admin/configuracoes", "/admin/auditoria"):
+        assert c.get(path).status_code == 200, path
+
+
+def test_depth_and_same_domain(app):
+    db.execute("""INSERT INTO sources (url, max_depth, same_domain_only) VALUES (%s, 1, TRUE)""", (SEED,))
+    html = f'<a href="/a">a</a><a href="http://{ONION2}.onion/">b</a>'
+    fetcher.fetch = lambda s, url, t, m: {"url": url, "status": 200, "content_type": "text/html",
+                                          "size": 1, "sha256": "1" * 64, "body": html}
+    w = worker.Worker()
+    w.schedule_sources()
+    w.process(w.claim())
+    urls = {r["url"] for r in db.query("SELECT url FROM crawl_queue")}
+    assert f"http://{ONION}.onion/a" in urls and f"http://{ONION2}.onion/" not in urls
+    # profundidade 1 alcançada: a página /a não enfileira mais nada
+    item = w.claim()
+    assert item["depth"] == 1
+    fetcher.fetch = lambda s, url, t, m: {"url": url, "status": 200, "content_type": "text/html",
+                                          "size": 1, "sha256": "2" * 64, "body": '<a href="/b">b</a>'}
+    w.process(item)
+    assert db.scalar("SELECT count(*) FROM crawl_queue WHERE url LIKE '%%/b'") == 0
+    # domínio externo foi registrado como descoberto
+    assert db.scalar("SELECT count(*) FROM domains WHERE host = %s", (f"{ONION2}.onion",)) == 1
+
+
+def test_url_normalization_and_parser():
+    assert normalize_onion_url(SEED + "#x") == SEED
+    assert normalize_onion_url("http://example.com/") is None
+    assert normalize_onion_url("ftp://" + ONION + ".onion/") is None
+    assert normalize_onion_url("http://short.onion/") is None
+    ips = parser.extract_ips("a 1.2.3.4. b 192.168.0.1 c 2001:4860:4860::8888 d 12:30:45 e 999.1.1.1")
+    assert ips == {"1.2.3.4", "2001:4860:4860::8888"}
+
+
+def test_password_policy():
+    assert security.password_problems("curta")
+    assert not security.password_problems("Uma$enhaBoa2026")
+    assert security.password_problems("admin$Senha2026", "admin")
+    assert not security.password_problems(security.generate_password())

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Fontes{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Fontes (.onion)</h1><a class="btn btn-sm" href="{{ url_for('sources.queue') }}">Ver fila de coleta</a></div>
+<form class="card form-row" method="post" action="{{ url_for('sources.create') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label class="grow-2">URL inicial (seed)
+    <input type="url" name="url" required maxlength="2000" placeholder="http://xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.onion/"></label>
+  <label class="grow">Nome <input type="text" name="name" maxlength="160" placeholder="ex.: blog de ransomware X"></label>
+  <label>Profundidade
+    <select name="max_depth">{% for d in range(0, 6) %}<option value="{{ d }}" {{ 'selected' if d == 1 }}>{{ d }}{{ ' (só a página)' if d == 0 }}</option>{% endfor %}</select></label>
+  <label>Recoleta (h) <input type="number" name="recrawl_hours" value="24" min="1" max="2160"></label>
+  <label>Recursão
+    <select name="same_domain_only"><option value="1">Mesmo domínio</option><option value="0">Descobrir novos .onion</option></select></label>
+  <label class="grow">Observações <input type="text" name="notes" maxlength="1000"></label>
+  <button class="btn btn-primary" type="submit">Cadastrar</button>
+</form>
+<p class="muted small">Apenas endereços .onion v3 são aceitos. A profundidade efetiva é limitada também pelo máximo global definido em Administração › Configurações.</p>
+
+<table class="table">
+  <thead><tr><th>Fonte</th><th>Prof.</th><th>Recursão</th><th>Recoleta</th><th>Fila (pend/ok/erro)</th><th>Último agendamento</th><th></th></tr></thead>
+  <tbody>
+  {% for s in sources %}
+  <tr class="{{ 'row-off' if not s.enabled }}">
+    <td><strong>{{ s.name or '—' }}</strong><div class="mono small break">{{ s.url }}</div>
+      {% if s.notes %}<div class="small muted">{{ s.notes }}</div>{% endif %}</td>
+    <td colspan="3">
+      <form method="post" action="{{ url_for('sources.update', source_id=s.id) }}" class="form-row tight">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="name" value="{{ s.name }}">
+        <select name="max_depth" aria-label="Profundidade">{% for d in range(0, 6) %}<option value="{{ d }}" {{ 'selected' if d == s.max_depth }}>{{ d }}</option>{% endfor %}</select>
+        <select name="same_domain_only" aria-label="Recursão"><option value="1" {{ 'selected' if s.same_domain_only }}>Mesmo domínio</option><option value="0" {{ 'selected' if not s.same_domain_only }}>Novos .onion</option></select>
+        <input type="number" name="recrawl_hours" value="{{ s.recrawl_hours }}" min="1" max="2160" class="w-80" aria-label="Recoleta em horas">
+        <select name="enabled" aria-label="Status"><option value="1" {{ 'selected' if s.enabled }}>Ativa</option><option value="0" {{ 'selected' if not s.enabled }}>Pausada</option></select>
+        <button class="btn btn-sm" type="submit">Salvar</button>
+      </form>
+    </td>
+    <td>{{ s.pending }} / {{ s.done }} / {{ s.errors }}</td>
+    <td class="small">{{ s.last_scheduled_at|ago }}</td>
+    <td class="actions">
+      <form method="post" action="{{ url_for('sources.crawl_now', source_id=s.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-sm" type="submit">Coletar agora</button></form>
+      {% if current_user.role == 'admin' %}
+      <form method="post" action="{{ url_for('sources.delete', source_id=s.id) }}" data-confirm="Excluir a fonte e sua fila?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-sm btn-danger" type="submit">Excluir</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="muted">Nenhuma fonte cadastrada. Comece por diretórios .onion, blogs de vazamento de ransomware e pastebins.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

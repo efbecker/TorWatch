@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Usuários{% endblock %}
+{% block content %}
+<h1>Administração</h1>
+{% include "admin/_nav.html" %}
+<details class="card" {{ 'open' if not users|length > 1 }}>
+  <summary><strong>Novo usuário</strong></summary>
+  <form method="post" action="{{ url_for('admin.user_create') }}" class="form-row" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Usuário <input type="text" name="username" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,63}" maxlength="64"></label>
+    <label class="grow">Nome completo <input type="text" name="full_name" maxlength="160"></label>
+    <label class="grow">E-mail <input type="email" name="email" maxlength="254"></label>
+    <label>Perfil <select name="role"><option value="analyst">Analista</option><option value="admin">Admin</option></select></label>
+    <label>Senha inicial <input type="password" name="password" required minlength="{{ min_len }}" maxlength="256" autocomplete="new-password"></label>
+    <button class="btn btn-primary" type="submit">Criar</button>
+  </form>
+  <p class="muted small">O usuário será obrigado a trocar a senha no primeiro acesso.</p>
+</details>
+
+<table class="table">
+  <thead><tr><th>Usuário</th><th>Dados</th><th>Último login</th><th>Gerenciar</th></tr></thead>
+  <tbody>
+  {% for u in users %}
+  <tr class="{{ 'row-off' if not u.active }}">
+    <td><strong>{{ u.username }}</strong>
+      {% if u.locked %}<span class="badge badge-warn">bloqueado</span>{% endif %}
+      {% if u.must_change_password %}<span class="badge">senha temporária</span>{% endif %}
+      <div class="small muted">criado {{ u.created_at|dt }}</div></td>
+    <td>
+      <form method="post" action="{{ url_for('admin.user_update', user_id=u.id) }}" class="form-row tight">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="text" name="full_name" value="{{ u.full_name }}" placeholder="nome" maxlength="160" aria-label="Nome">
+        <input type="email" name="email" value="{{ u.email }}" placeholder="e-mail" maxlength="254" aria-label="E-mail">
+        <select name="role" aria-label="Perfil"><option value="analyst" {{ 'selected' if u.role == 'analyst' }}>Analista</option><option value="admin" {{ 'selected' if u.role == 'admin' }}>Admin</option></select>
+        <select name="active" aria-label="Status"><option value="1" {{ 'selected' if u.active }}>Ativo</option><option value="0" {{ 'selected' if not u.active }}>Desativado</option></select>
+        <button class="btn btn-sm" type="submit">Salvar</button>
+      </form>
+    </td>
+    <td class="small">{{ u.last_login_at|dt }}<br><span class="mono muted">{{ u.last_login_ip or '' }}</span></td>
+    <td class="actions">
+      <form method="post" action="{{ url_for('admin.user_reset_password', user_id=u.id) }}" class="form-row tight"
+            data-confirm="Redefinir a senha de {{ u.username }}? As sessões dele serão encerradas.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="password" name="password" placeholder="nova senha (vazio = gerar)" maxlength="256" autocomplete="new-password" aria-label="Nova senha">
+        <button class="btn btn-sm" type="submit">Redefinir senha</button>
+      </form>
+      {% if u.locked %}
+      <form method="post" action="{{ url_for('admin.user_unlock', user_id=u.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-sm" type="submit">Desbloquear</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

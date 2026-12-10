@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Fila de coleta{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Fila de coleta</h1>
+  {% if current_user.role == 'admin' and counts.get('error') %}
+  <form method="post" action="{{ url_for('sources.retry_errors') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn btn-sm" type="submit">Reprocessar {{ counts.get('error') }} com erro</button></form>
+  {% endif %}
+</div>
+<nav class="tabs">
+  <a href="{{ url_for('sources.queue') }}" class="{{ 'active' if not status }}">Todos</a>
+  {% for s in ['pending','in_progress','done','error','skipped'] %}
+  <a href="{{ url_for('sources.queue', status=s) }}" class="{{ 'active' if status == s }}">{{ s|queue_label }} ({{ counts.get(s, 0) }})</a>
+  {% endfor %}
+</nav>
+<table class="table compact">
+  <thead><tr><th>URL</th><th>Fonte</th><th>Prof.</th><th>Status</th><th>Tent.</th><th>Próx. execução</th><th>Erro</th></tr></thead>
+  <tbody>
+  {% for i in items %}
+  <tr><td class="mono small break">{{ i.url }}</td><td class="small">{{ i.source_name or '—' }}</td><td>{{ i.depth }}</td>
+    <td><span class="badge q-{{ i.status }}">{{ i.status|queue_label }}</span></td><td>{{ i.attempts }}</td>
+    <td class="small">{{ i.next_run_at|dt }}</td><td class="small err-text">{{ i.last_error }}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">Fila vazia.</td></tr>{% endfor %}
+  </tbody>
+</table>
+<p class="muted small">Exibindo até 300 itens.</p>
+{% endblock %}

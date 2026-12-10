@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  {% if csrf_token %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
+  <title>{% block title %}TorWatch{% endblock %} · TorWatch</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+{% if current_user %}
+<header class="topbar">
+  <a class="brand" href="{{ url_for('main.dashboard') }}">
+    <span class="brand-mark" aria-hidden="true"></span>TorWatch
+  </a>
+  <nav class="nav">
+    {% set ep = request.endpoint or '' %}
+    <a href="{{ url_for('main.dashboard') }}" class="{{ 'active' if ep == 'main.dashboard' }}">Dashboard</a>
+    <a href="{{ url_for('main.search') }}" class="{{ 'active' if ep in ('main.search', 'main.page_view') }}">Pesquisa</a>
+    <a href="{{ url_for('watch.alerts') }}" class="{{ 'active' if ep == 'watch.alerts' }}">Alertas</a>
+    <a href="{{ url_for('watch.rules') }}" class="{{ 'active' if ep == 'watch.rules' }}">Watchlist</a>
+    <a href="{{ url_for('sources.index') }}" class="{{ 'active' if ep.startswith('sources.') }}">Fontes &amp; Fila</a>
+    <a href="{{ url_for('main.domains') }}" class="{{ 'active' if ep == 'main.domains' }}">Domínios</a>
+    {% if current_user.role == 'admin' %}
+    <a href="{{ url_for('admin.users') }}" class="{{ 'active' if ep.startswith('admin.') }}">Administração</a>
+    {% endif %}
+  </nav>
+  <div class="user-box">
+    <span class="tor-pill" id="tor-pill" data-state="unknown" title="Status do Tor"><i></i><span>Tor</span></span>
+    <a href="{{ url_for('auth.change_password') }}" class="user-name" title="Trocar senha">
+      {{ current_user.username }} <small>{{ 'admin' if current_user.role == 'admin' else 'analista' }}</small></a>
+    <form method="post" action="{{ url_for('auth.logout') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn btn-ghost btn-sm" type="submit">Sair</button>
+    </form>
+  </div>
+</header>
+{% endif %}
+<main class="{% block main_class %}container{% endblock %}">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}<div class="flashes">
+      {% for cat, msg in messages %}<div class="flash flash-{{ cat }}">{{ msg }}</div>{% endfor %}
+    </div>{% endif %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+{% if current_user %}
+<footer class="footer">TorWatch v{{ app_version }} · uso interno · coleta somente de texto via Tor</footer>
+{% endif %}
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

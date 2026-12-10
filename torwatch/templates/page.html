@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ page.title or 'Página' }}{% endblock %}
+{% block content %}
+<a href="{{ url_for('main.search') }}" class="small back-link" data-back>‹ voltar</a>
+<h1 class="break">{{ page.title or '(sem título)' }}</h1>
+<p class="mono break">{{ page.url }} <button class="btn btn-sm btn-ghost" data-copy="{{ page.url }}">copiar</button></p>
+<p class="small warn-text">Os links abaixo são exibidos apenas como texto, propositalmente não clicáveis.</p>
+
+<div class="grid grid-page">
+  <section class="card">
+    <h2>Metadados da coleta</h2>
+    <dl class="kv">
+      <dt>Domínio</dt><dd class="mono break">{{ page.host }}</dd>
+      <dt>Fonte</dt><dd>{{ page.source_name or page.source_url or '—' }}</dd>
+      <dt>Profundidade</dt><dd>{{ page.depth }}</dd>
+      <dt>HTTP</dt><dd>{{ page.http_status }} · {{ page.content_type }}</dd>
+      <dt>Tamanho</dt><dd>{{ page.size_bytes|filesize }}</dd>
+      <dt>SHA-256</dt><dd class="mono small break">{{ page.content_sha256 }}</dd>
+      <dt>Primeira coleta</dt><dd>{{ page.first_seen_at|dt }}</dd>
+      <dt>Última coleta</dt><dd>{{ page.last_crawled_at|dt }}</dd>
+      <dt>Último conteúdo novo</dt><dd>{{ page.last_changed_at|dt }}</dd>
+    </dl>
+    {% if alerts %}
+    <h3>Alertas desta página</h3>
+    <ul class="list">{% for a in alerts %}
+      <li><span class="sev sev-{{ a.severity }}">{{ a.severity|severity_label }}</span>
+        {{ a.kind|kind_label }} <span class="mono">{{ a.rule_value }}</span> → <span class="mono">{{ a.matched_value }}</span>
+        <span class="badge st-{{ a.status }}">{{ a.status|status_label }}</span></li>{% endfor %}</ul>
+    {% endif %}
+    <h3>IPs públicos ({{ ips|length }})</h3>
+    <div class="chips">{% for r in ips %}<a class="chip mono" href="{{ url_for('main.search', q=r.ip|string) }}">{{ r.ip }}</a>{% else %}<span class="muted">nenhum</span>{% endfor %}</div>
+    <h3>Indicadores ({{ indicators|length }})</h3>
+    {% if indicators %}<table class="table compact">{% for i in indicators %}
+      <tr><td class="small">{{ i.kind|upper }}</td><td class="mono small break">{{ i.value }}</td></tr>{% endfor %}</table>
+    {% else %}<p class="muted">nenhum</p>{% endif %}
+    <h3>Links .onion ({{ links|length }})</h3>
+    <ul class="mono small linklist">{% for l in links %}<li class="break">{{ l.target_url }}</li>{% else %}<li class="muted">nenhum</li>{% endfor %}</ul>
+  </section>
+  <section class="card">
+    <h2>Snapshot textual</h2>
+    <pre class="snapshot">{{ page.content }}</pre>
+  </section>
+</div>
+{% endblock %}

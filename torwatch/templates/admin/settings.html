@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Configurações{% endblock %}
+{% block content %}
+<h1>Administração</h1>
+{% include "admin/_nav.html" %}
+<form method="post" class="card settings-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset><legend>Crawler</legend>
+    <label class="check"><input type="checkbox" name="crawler_enabled" value="1" {{ 'checked' if cfg.crawler_enabled }}> Crawler ativo</label>
+    <label>Profundidade máxima global (0-5) <input type="number" name="max_depth_global" value="{{ cfg.max_depth_global }}" min="0" max="5"></label>
+    <label>Intervalo mínimo entre requisições (s) <input type="number" name="request_delay_min" value="{{ cfg.request_delay_min }}" min="0" max="600"></label>
+    <label>Intervalo máximo entre requisições (s, jitter) <input type="number" name="request_delay_max" value="{{ cfg.request_delay_max }}" min="0" max="600"></label>
+    <label>Timeout por requisição (s) <input type="number" name="request_timeout" value="{{ cfg.request_timeout }}" min="10" max="180"></label>
+    <label>Tamanho máximo por página (bytes) <input type="number" name="max_page_bytes" value="{{ cfg.max_page_bytes }}" min="65536" max="10485760"></label>
+    <label>Máximo de páginas por domínio <input type="number" name="max_pages_per_domain" value="{{ cfg.max_pages_per_domain }}" min="1" max="100000"></label>
+    <label>Tentativas em caso de erro <input type="number" name="max_retries" value="{{ cfg.max_retries }}" min="0" max="10"></label>
+    <label class="span-all">User-Agent <input type="text" name="user_agent" value="{{ cfg.user_agent }}" maxlength="300"></label>
+  </fieldset>
+  <fieldset><legend>Webhook de alertas (JSON)</legend>
+    <label class="check"><input type="checkbox" name="webhook_enabled" value="1" {{ 'checked' if cfg.webhook_enabled }}> Enviar alertas via webhook</label>
+    <label class="span-all">URL (Slack, Teams, Telegram bot, SOAR…) <input type="url" name="webhook_url" value="{{ cfg.webhook_url }}" maxlength="500" placeholder="https://hooks.slack.com/services/…"></label>
+    <label>Severidade mínima
+      <select name="webhook_min_severity">{% for s in severities %}<option value="{{ s }}" {{ 'selected' if cfg.webhook_min_severity == s }}>{{ s|severity_label }}</option>{% endfor %}</select></label>
+  </fieldset>
+  <fieldset><legend>Sessão</legend>
+    <label>Expiração por inatividade (min) <input type="number" name="session_idle_minutes" value="{{ cfg.session_idle_minutes }}" min="5" max="480"></label>
+  </fieldset>
+  <button class="btn btn-primary" type="submit">Salvar configurações</button>
+</form>
+{% endblock %}

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<form class="hero-search" method="get" action="{{ url_for('main.search') }}">
+  <input type="search" name="q" placeholder="Pesquisar palavra-chave, &quot;frase exata&quot;, IP (200.10.20.47) ou bloco CIDR (200.10.20.0/22)" maxlength="500" autofocus>
+  <button class="btn btn-primary" type="submit">Pesquisar</button>
+</form>
+
+<div class="grid grid-dash">
+  <section class="card tor-card" id="tor-card" data-admin="{{ '1' if current_user.role == 'admin' else '0' }}">
+    <div class="card-head">
+      <h2>Rede Tor</h2>
+      <span class="badge" id="tor-state">verificando…</span>
+    </div>
+    <div class="progress"><div class="progress-bar" id="tor-progress"></div></div>
+    <p class="muted small" id="tor-summary">—</p>
+    <dl class="kv">
+      <dt>Serviço systemd</dt><dd id="tor-service">—</dd>
+      <dt>Versão</dt><dd id="tor-version" class="mono">—</dd>
+      <dt>SOCKS5</dt><dd id="tor-socks" class="mono">—</dd>
+      <dt>Circuitos ativos</dt><dd id="tor-circ-count">—</dd>
+    </dl>
+    <details class="circuits"><summary>Circuitos</summary><ul id="tor-circuits" class="mono small"></ul></details>
+    <p class="small err-text" id="tor-error" hidden></p>
+    {% if current_user.role == 'admin' %}
+    <div class="btn-row">
+      <button class="btn btn-primary btn-sm" data-tor-action="newnym">Rotacionar Circuito (New Identity)</button>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-sm" data-tor-action="start">Iniciar</button>
+      <button class="btn btn-sm" data-tor-action="restart" data-confirm="Reiniciar o serviço Tor? Coletas em andamento serão interrompidas.">Reiniciar</button>
+      <button class="btn btn-sm btn-danger" data-tor-action="stop" data-confirm="Parar o serviço Tor? O crawler ficará sem conexão.">Parar</button>
+    </div>
+    {% endif %}
+    <p class="small" id="tor-msg" role="status"></p>
+  </section>
+
+  <section class="stats">
+    <div class="stat"><span class="stat-num" data-stat="pages">{{ stats.pages }}</span><span class="stat-label">Páginas indexadas</span></div>
+    <div class="stat"><span class="stat-num" data-stat="domains">{{ stats.domains }}</span><span class="stat-label">Domínios .onion descobertos</span></div>
+    <div class="stat"><span class="stat-num" data-stat="domains_online">{{ stats.domains_online }}</span><span class="stat-label">Domínios já coletados</span></div>
+    <div class="stat"><span class="stat-num" data-stat="pages_24h">{{ stats.pages_24h }}</span><span class="stat-label">Coletas (24h)</span></div>
+    <div class="stat"><span class="stat-num" data-stat="ips">{{ stats.ips }}</span><span class="stat-label">IPs extraídos</span></div>
+    <div class="stat"><span class="stat-num" data-stat="queue_pending">{{ stats.queue_pending }}</span><span class="stat-label">Na fila</span></div>
+    <div class="stat {{ 'stat-alert' if stats.alerts_new }}"><span class="stat-num" data-stat="alerts_new">{{ stats.alerts_new }}</span><span class="stat-label">Alertas novos</span></div>
+    <div class="stat"><span class="stat-num" data-stat="sources">{{ stats.sources }}</span><span class="stat-label">Fontes ativas</span></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Crawler</h2></div>
+    {% if workers %}
+    <table class="table compact" id="workers">
+      <thead><tr><th>Worker</th><th>Estado</th><th>OK / Falhas</th><th>Atualizado</th></tr></thead>
+      <tbody>
+      {% for w in workers %}
+        <tr><td class="mono small">{{ w.worker_id }}</td>
+          <td><span class="badge {{ 'badge-ok' if w.alive else 'badge-off' }}">{{ w.state if w.alive else 'sem sinal' }}</span></td>
+          <td>{{ w.pages_ok }} / {{ w.pages_failed }}</td><td>{{ w.updated_at|ago }}</td></tr>
+        {% if w.alive and w.current_url %}<tr><td colspan="4" class="mono small trunc">{{ w.current_url }}</td></tr>{% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">Nenhum worker registrado. Verifique <code>systemctl status torwatch-crawler</code>.</p>{% endif %}
+  </section>
+
+  <section class="card span-2">
+    <div class="card-head"><h2>Últimos alertas da Watchlist</h2><a href="{{ url_for('watch.alerts') }}" class="small">ver todos</a></div>
+    {% if alerts %}
+    <table class="table">
+      <thead><tr><th>Severidade</th><th>Regra</th><th>Encontrado</th><th>URL</th><th>Status</th><th>Quando</th></tr></thead>
+      <tbody>
+      {% for a in alerts %}
+      <tr>
+        <td><span class="sev sev-{{ a.severity }}">{{ a.severity|severity_label }}</span></td>
+        <td>{{ a.kind|kind_label }}: <span class="mono">{{ a.rule_value }}</span></td>
+        <td class="mono">{{ a.matched_value }}</td>
+        <td class="mono small trunc">{{ a.url }}</td>
+        <td><span class="badge st-{{ a.status }}">{{ a.status|status_label }}</span></td>
+        <td>{{ a.created_at|ago }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">Nenhum alerta ainda. Cadastre seus blocos IP, domínios e ASN na <a href="{{ url_for('watch.rules') }}">Watchlist</a>.</p>{% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Coletadas recentemente</h2></div>
+    <ul class="list">
+      {% for p in recent %}
+      <li><a href="{{ url_for('main.page_view', page_id=p.id) }}">{{ p.title or '(sem título)' }}</a>
+        <span class="mono small muted trunc block">{{ p.url }}</span></li>
+      {% else %}<li class="muted">Nada coletado ainda.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

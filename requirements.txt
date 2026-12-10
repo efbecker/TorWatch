@@ -1,0 +1,8 @@
+Flask>=3.0,<4
+gunicorn>=22,<24
+psycopg[binary]>=3.2,<4
+psycopg-pool>=3.2,<4
+argon2-cffi>=23.1
+stem>=1.8.2
+requests[socks]>=2.32,<3
+beautifulsoup4>=4.12,<5

@@ -1,0 +1,87 @@
+"""Busca full-text (tsvector) e por IP/CIDR (inet <<=)."""
+import ipaddress
+
+from . import db
+
+PAGE_SIZE = 20
+
+
+def classify(q: str):
+    """Retorna ('cidr', network) se a consulta for IP ou bloco; senão ('text', q)."""
+    q = (q or "").strip()
+    if not q:
+        return "empty", None
+    try:
+        net = ipaddress.ip_network(q, strict=False)
+        return "cidr", net
+    except ValueError:
+        return "text", q
+
+
+def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None):
+    kind, value = classify(q)
+    offset = (max(page, 1) - 1) * PAGE_SIZE
+    filters, params = [], []
+    if domain:
+        filters.append("d.host ILIKE %s")
+        params.append(f"%{domain.strip().lower()}%")
+    if date_from:
+        filters.append("p.last_crawled_at >= %s")
+        params.append(date_from)
+    if date_to:
+        filters.append("p.last_crawled_at < (%s::date + 1)")
+        params.append(date_to)
+    extra = (" AND " + " AND ".join(filters)) if filters else ""
+
+    if kind == "empty":
+        sql = f"""
+            SELECT p.id, p.url, p.title, d.host, p.last_crawled_at,
+                   left(p.content, 300) AS snippet, NULL::inet[] AS matched_ips,
+                   count(*) OVER () AS total
+            FROM pages p JOIN domains d ON d.id = p.domain_id
+            WHERE TRUE {extra}
+            ORDER BY p.last_crawled_at DESC
+            LIMIT %s OFFSET %s"""
+        rows = db.query(sql, (*params, PAGE_SIZE, offset))
+    elif kind == "cidr":
+        sql = f"""
+            SELECT p.id, p.url, p.title, d.host, p.last_crawled_at,
+                   left(p.content, 300) AS snippet, m.ips AS matched_ips,
+                   count(*) OVER () AS total
+            FROM (
+                SELECT page_id, array_agg(ip ORDER BY ip) AS ips
+                FROM page_ips WHERE ip <<= %s::inet GROUP BY page_id
+            ) m
+            JOIN pages p ON p.id = m.page_id
+            JOIN domains d ON d.id = p.domain_id
+            WHERE TRUE {extra}
+            ORDER BY p.last_crawled_at DESC
+            LIMIT %s OFFSET %s"""
+        rows = db.query(sql, (str(value), *params, PAGE_SIZE, offset))
+    else:
+        sql = f"""
+            WITH q AS (SELECT websearch_to_tsquery('simple', %s) AS tsq)
+            SELECT p.id, p.url, p.title, d.host, p.last_crawled_at,
+                   ts_headline('simple', left(p.content, 200000), q.tsq,
+                       'StartSel=' || chr(1) || ', StopSel=' || chr(2) ||
+                       ', MaxFragments=3, MaxWords=35, MinWords=12, FragmentDelimiter=" … "')
+                       AS snippet,
+                   NULL::inet[] AS matched_ips,
+                   ts_rank_cd(p.content_tsv, q.tsq) AS rank,
+                   count(*) OVER () AS total
+            FROM pages p JOIN domains d ON d.id = p.domain_id, q
+            WHERE p.content_tsv @@ q.tsq {extra}
+            ORDER BY rank DESC, p.last_crawled_at DESC
+            LIMIT %s OFFSET %s"""
+        rows = db.query(sql, (value, *params, PAGE_SIZE, offset))
+
+    total = rows[0]["total"] if rows else 0
+    return {
+        "kind": kind,
+        "query": q,
+        "network": str(value) if kind == "cidr" else None,
+        "results": rows,
+        "total": total,
+        "page": page,
+        "pages": max(1, -(-total // PAGE_SIZE)),
+    }

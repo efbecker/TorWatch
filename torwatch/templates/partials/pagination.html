@@ -1,0 +1,10 @@
+{% macro pager(page, pages, endpoint) %}
+{% if pages > 1 %}
+<nav class="pager">
+  {% set args = request.args.to_dict() %}
+  {% if page > 1 %}{% set _ = args.update(page=page-1) %}<a class="btn btn-sm" href="{{ url_for(endpoint, **args) }}">‹ Anterior</a>{% endif %}
+  <span class="muted">Página {{ page }} de {{ pages }}</span>
+  {% if page < pages %}{% set _ = args.update(page=page+1) %}<a class="btn btn-sm" href="{{ url_for(endpoint, **args) }}">Próxima ›</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

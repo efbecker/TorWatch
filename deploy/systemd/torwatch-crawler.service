@@ -1,0 +1,33 @@
+[Unit]
+Description=TorWatch - worker crawler .onion
+After=network.target postgresql.service tor.service
+Wants=postgresql.service tor.service
+
+[Service]
+Type=simple
+User=torwatch
+Group=torwatch
+WorkingDirectory=/opt/torwatch/app
+EnvironmentFile=/etc/torwatch/torwatch.env
+ExecStart=/opt/torwatch/venv/bin/python -m torwatch.crawler.worker
+Restart=always
+RestartSec=10
+TimeoutStopSec=90
+
+# Endurecimento
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

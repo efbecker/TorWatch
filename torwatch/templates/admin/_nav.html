@@ -1,0 +1,5 @@
+<nav class="tabs">
+  <a href="{{ url_for('admin.users') }}" class="{{ 'active' if request.endpoint == 'admin.users' }}">Usuários</a>
+  <a href="{{ url_for('admin.config_view') }}" class="{{ 'active' if request.endpoint == 'admin.config_view' }}">Configurações do crawler</a>
+  <a href="{{ url_for('admin.audit_view') }}" class="{{ 'active' if request.endpoint == 'admin.audit_view' }}">Auditoria</a>
+</nav>

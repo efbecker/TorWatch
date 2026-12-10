@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "partials/pagination.html" import pager %}
+{% block title %}Pesquisa{% endblock %}
+{% block content %}
+<h1>Pesquisa</h1>
+<form class="card search-form" method="get">
+  <input type="search" name="q" value="{{ q }}" maxlength="500" class="grow"
+         placeholder='ransomware "acme corp" -teste  ·  200.10.20.47  ·  200.10.20.0/22  ·  2001:db8::/32'>
+  <input type="text" name="domain" value="{{ domain }}" placeholder="filtrar domínio .onion" maxlength="70">
+  <label class="inline-label">de <input type="date" name="from" value="{{ date_from or '' }}"></label>
+  <label class="inline-label">até <input type="date" name="to" value="{{ date_to or '' }}"></label>
+  <button class="btn btn-primary" type="submit">Pesquisar</button>
+</form>
+<p class="muted small">Palavras: use <code>"frase exata"</code>, <code>or</code> e <code>-excluir</code>. IP ou CIDR são detectados automaticamente e buscam qualquer IP extraído dentro da faixa.</p>
+
+{% if result %}
+  <p class="result-meta">
+    {% if result.kind == 'cidr' %}Busca por IP/sub-rede <span class="mono">{{ result.network }}</span>:
+    {% elif result.kind == 'text' %}Busca textual:{% else %}Páginas mais recentes:{% endif %}
+    <strong>{{ result.total }}</strong> resultado(s)
+  </p>
+  {% for r in result.results %}
+  <article class="result">
+    <h3><a href="{{ url_for('main.page_view', page_id=r.id) }}">{{ r.title or '(sem título)' }}</a></h3>
+    <div class="mono small muted">{{ r.url }} · {{ r.last_crawled_at|dt }}</div>
+    {% if r.matched_ips %}<div class="chips">{% for ip in r.matched_ips %}<span class="chip mono">{{ ip }}</span>{% endfor %}</div>{% endif %}
+    <p class="snippet">{{ r.snippet|highlight }}</p>
+  </article>
+  {% else %}<p class="muted">Nenhum resultado.</p>{% endfor %}
+  {{ pager(result.page, result.pages, 'main.search') }}
+{% endif %}
+{% endblock %}
