@@ -44,7 +44,9 @@ class Worker:
                updated_at = now(), pages_ok = 0, pages_failed = 0""",
             (self.worker_id,),
         )
-        db.execute("DELETE FROM crawler_heartbeat WHERE updated_at < now() - interval '1 day'")
+        # Remove registros de workers antigos (reinícios/reinstalações)
+        db.execute("DELETE FROM crawler_heartbeat WHERE worker_id <> %s "
+                   "AND updated_at < now() - interval '3 minutes'", (self.worker_id,))
 
     # ------------------------------------------------------------------
     def heartbeat(self, state: str, url: str = ""):
@@ -289,7 +291,8 @@ class Worker:
             except Exception:  # nunca derruba o daemon por um item
                 log.exception("Erro inesperado no loop do crawler")
                 self._sleep(10)
-        self.heartbeat("stopped")
+        # Encerramento limpo: some do painel (o próximo processo registra o seu)
+        db.execute("DELETE FROM crawler_heartbeat WHERE worker_id = %s", (self.worker_id,))
         log.info("Crawler encerrado")
 
     @staticmethod
