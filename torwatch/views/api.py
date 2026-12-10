@@ -18,6 +18,11 @@ def tor_status():
     return jsonify(tor_control.status())
 
 
+@bp.route("/tor/details")
+def tor_details():
+    return jsonify(tor_control.details(refresh=request.args.get("refresh") == "1"))
+
+
 @bp.route("/tor/newnym", methods=["POST"])
 def tor_newnym():
     denied = _admin_only()

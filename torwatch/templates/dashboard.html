@@ -19,12 +19,30 @@
       <dt>Versão</dt><dd id="tor-version" class="mono">—</dd>
       <dt>SOCKS5</dt><dd id="tor-socks" class="mono">—</dd>
       <dt>Circuitos ativos</dt><dd id="tor-circ-count">—</dd>
+      <dt>Uptime</dt><dd id="tor-uptime">—</dd>
+      <dt>Tráfego</dt><dd id="tor-traffic" class="mono small">—</dd>
     </dl>
+    <h3 class="sub">Saída na rede Tor</h3>
+    <dl class="kv">
+      <dt>IP de saída</dt><dd id="tor-exit-ip" class="mono">—</dd>
+      <dt>Localização</dt><dd id="tor-exit-geo">—</dd>
+      <dt>Provedor</dt><dd id="tor-exit-org" class="small">—</dd>
+      <dt>Relé de saída</dt><dd id="tor-exit-relay" class="mono small">—</dd>
+      <dt>Relé de entrada</dt><dd id="tor-guard-relay" class="mono small">—</dd>
+    </dl>
+    <h3 class="sub">Servidor (sem Tor)</h3>
+    <dl class="kv">
+      <dt>IP público</dt><dd id="srv-ip" class="mono">—</dd>
+      <dt>Localização</dt><dd id="srv-geo">—</dd>
+      <dt>Provedor</dt><dd id="srv-org" class="small">—</dd>
+    </dl>
+    <p class="muted small" id="tor-exit-note"></p>
     <details class="circuits"><summary>Circuitos</summary><ul id="tor-circuits" class="mono small"></ul></details>
     <p class="small err-text" id="tor-error" hidden></p>
     {% if current_user.role == 'admin' %}
     <div class="btn-row">
       <button class="btn btn-primary btn-sm" data-tor-action="newnym">Rotacionar Circuito (New Identity)</button>
+      <button class="btn btn-sm btn-ghost" data-tor-refresh>Atualizar IP de saída</button>
     </div>
     <div class="btn-row">
       <button class="btn btn-sm" data-tor-action="start">Iniciar</button>
@@ -61,6 +79,17 @@
       </tbody>
     </table>
     {% else %}<p class="muted">Nenhum worker registrado. Verifique <code>systemctl status torwatch-crawler</code>.</p>{% endif %}
+    {% if failures %}
+    <h3>Últimas falhas de coleta</h3>
+    <ul class="list small">
+      {% for f in failures %}
+      <li><span class="err-text">{{ f.last_error }}</span>
+        <span class="mono muted trunc block">{{ f.url }}</span>
+        <span class="muted">{{ f.status|queue_label }} · tentativa {{ f.attempts }}{% if f.status == 'pending' %} · nova tentativa {{ f.next_run_at|dt('%H:%M') }}{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    <a class="small" href="{{ url_for('sources.queue') }}">ver fila completa</a>
+    {% endif %}
   </section>
 
   <section class="card span-2">

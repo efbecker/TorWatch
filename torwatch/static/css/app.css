@@ -53,7 +53,7 @@ code { background: var(--panel-2); padding: .05rem .35rem; border-radius: 4px; }
 .card-head h2 { margin: 0; }
 .grid { display: grid; gap: 1rem; }
 .grid > .card { margin-bottom: 0; }
-.grid-dash { grid-template-columns: 360px 1fr 1fr; }
+.grid-dash { grid-template-columns: 360px 1fr 1fr; align-items: start; }
 .grid-dash .tor-card { grid-row: span 2; }
 .grid-dash .stats { grid-column: span 2; }
 .span-2 { grid-column: span 2; }
@@ -197,3 +197,11 @@ mark { background: rgba(245, 158, 11, .3); color: #fde68a; padding: 0 .1rem; bor
 .login-brand p { color: var(--muted); margin: .2rem 0 0; font-size: .85rem; }
 .login-wrap .flashes { width: 100%; max-width: 380px; }
 .err-code { font: 700 4rem var(--mono); color: var(--muted); margin: 0; }
+.tor-card h3.sub { margin: .9rem 0 .2rem; font-size: .75rem; }
+.tor-card .kv { margin: .4rem 0; }
+#tor-state.stopped { color: var(--muted); }
+.tor-card[data-state="stopped"] .progress-bar { background: var(--muted); }
+.tor-pill[data-state="stopped"] i { background: var(--muted); }
+.progress-bar.indeterminate { width: 30% !important; animation: tw-slide 1.2s ease-in-out infinite; }
+@keyframes tw-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+.msg-ok { color: #86efac; } .msg-err { color: #fca5a5; }

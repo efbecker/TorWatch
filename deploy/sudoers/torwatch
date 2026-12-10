@@ -2,6 +2,9 @@
 # iniciar/reiniciar/parar o serviço tor@default, sem senha.
 Cmnd_Alias TORWATCH_TOR = /usr/bin/systemctl start tor@default, \
                           /usr/bin/systemctl restart tor@default, \
-                          /usr/bin/systemctl stop tor@default
+                          /usr/bin/systemctl stop tor@default, \
+                          /usr/bin/systemctl --no-block start tor@default, \
+                          /usr/bin/systemctl --no-block restart tor@default, \
+                          /usr/bin/systemctl --no-block stop tor@default
 Defaults:torwatch !requiretty
 torwatch ALL=(root) NOPASSWD: TORWATCH_TOR

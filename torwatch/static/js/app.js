@@ -22,7 +22,36 @@
     });
   });
 
-  var STATE_LABEL = { connected: "Conectado", bootstrapping: "Conectando", offline: "Offline" };
+  var STATE_LABEL = { connected: "Conectado", bootstrapping: "Conectando", stopped: "Parado", offline: "Offline" };
+  var fastUntil = 0;      // polling rápido após uma ação ou durante o bootstrap
+  var pollTimer = null;
+  var lastState = null;
+
+  function fmtBytes(n) {
+    if (n == null) return "—";
+    var u = ["B", "KB", "MB", "GB", "TB"], i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(1) : n) + " " + u[i];
+  }
+  function fmtUptime(s) {
+    if (s == null) return "—";
+    var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return (d ? d + "d " : "") + (d || h ? h + "h " : "") + m + "min";
+  }
+  function flag(cc) {
+    if (!cc || cc.length !== 2) return "";
+    return String.fromCodePoint.apply(null, cc.toUpperCase().split("").map(function (c) { return 127397 + c.charCodeAt(0); })) + " ";
+  }
+  function geo(o) {
+    if (!o) return "—";
+    var parts = [o.city, o.region].filter(Boolean).join(", ");
+    var cc = o.country || "";
+    return (flag(cc) + [parts, cc].filter(Boolean).join(" · ")) || "—";
+  }
+  function relay(r) {
+    if (!r) return "—";
+    return flag(r.country) + r.nickname + (r.address ? " (" + r.address + ")" : "");
+  }
 
   function renderTor(s) {
     var pill = $("tor-pill");
@@ -33,12 +62,24 @@
     var st = $("tor-state");
     st.textContent = STATE_LABEL[s.state] || s.state;
     st.className = "badge " + s.state;
-    $("tor-progress").style.width = (s.bootstrap || 0) + "%";
-    text("tor-summary", s.control ? (s.bootstrap + "% · " + (s.bootstrap_summary || "")) : "ControlPort inacessível");
+    var bar = $("tor-progress");
+    var waitingControl = s.state === "bootstrapping" && !s.control;
+    bar.classList.toggle("indeterminate", waitingControl);
+    bar.style.width = (s.state === "stopped" ? 0 : (s.bootstrap || 0)) + "%";
+    var summary;
+    if (s.state === "stopped") summary = "Serviço parado.";
+    else if (waitingControl) summary = "Iniciando o daemon…";
+    else if (s.control) summary = s.bootstrap + "% · " + (s.bootstrap_phase || s.bootstrap_summary || "");
+    else summary = "ControlPort inacessível";
+    text("tor-summary", summary);
     text("tor-service", s.service);
     text("tor-version", s.version || "—");
     text("tor-socks", "127.0.0.1:" + s.socks_port + (s.socks_open ? " · aberta" : " · fechada"));
     text("tor-circ-count", s.control ? String(s.circuit_count || 0) : "—");
+    text("tor-uptime", fmtUptime(s.uptime));
+    text("tor-traffic", s.traffic_read == null ? "—" : "↓ " + fmtBytes(s.traffic_read) + "  ↑ " + fmtBytes(s.traffic_written));
+    text("tor-exit-relay", relay(s.exit_relay));
+    text("tor-guard-relay", relay(s.guard_relay));
     var ul = $("tor-circuits");
     ul.textContent = "";
     (s.circuits || []).forEach(function (c) {
@@ -49,14 +90,40 @@
     var err = $("tor-error");
     if (s.error && s.state === "offline") { err.hidden = false; err.textContent = s.error; } else { err.hidden = true; }
     var nn = card.querySelector('[data-tor-action="newnym"]');
-    if (nn) nn.disabled = !s.control;
+    if (nn) nn.disabled = s.state !== "connected";
+    if (s.state === "bootstrapping") fastUntil = Math.max(fastUntil, Date.now() + 5000);
+    if (s.state === "connected" && lastState && lastState !== "connected") loadDetails(true);
+    lastState = s.state;
+  }
+
+  function renderDetails(d) {
+    var e = d.exit || {}, v = d.server || {};
+    text("tor-exit-ip", e.ip ? e.ip + (e.is_tor === false ? " (não é Tor!)" : "") : "—");
+    text("tor-exit-geo", e.ip ? geo(e) : "—");
+    text("tor-exit-org", e.org || "—");
+    text("srv-ip", v.ip || "—");
+    text("srv-geo", v.ip ? geo(v) : "—");
+    text("srv-org", v.org || "—");
+    text("tor-exit-note", e.error || v.error || (e.checked_at ? "IP de saída verificado em check.torproject.org às " +
+      new Date(e.checked_at * 1000).toLocaleTimeString() + ". Cada site .onion/destino pode usar outro circuito." : ""));
+  }
+
+  function loadDetails(refresh) {
+    if (!$("tor-exit-ip")) return;
+    text("tor-exit-note", "Consultando IP de saída pela rede Tor…");
+    fetch("/api/tor/details" + (refresh ? "?refresh=1" : ""), { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(renderDetails)
+      .catch(function () { text("tor-exit-note", "Não foi possível obter os dados de saída agora."); });
   }
 
   function pollTor() {
+    clearTimeout(pollTimer);
     fetch("/api/tor/status", { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(function (r) { if (r.status === 401) { window.location = "/login"; } return r.json(); })
       .then(renderTor)
-      .catch(function () { renderTor({ state: "offline", control: false, socks_port: 9050, service: "?" }); });
+      .catch(function () { /* falha transitória: mantém o último estado e tenta de novo */ })
+      .finally(function () { pollTimer = setTimeout(pollTor, Date.now() < fastUntil ? 1500 : 10000); });
   }
 
   function pollStats() {
@@ -69,7 +136,16 @@
     }).catch(function () {});
   }
 
+  function setMsg(msg, ok) {
+    var el = $("tor-msg");
+    if (!el) return;
+    el.textContent = msg;
+    el.className = "small " + (ok === false ? "msg-err" : ok ? "msg-ok" : "");
+  }
+
   document.addEventListener("click", function (ev) {
+    var ref = ev.target.closest("[data-tor-refresh]");
+    if (ref) { loadDetails(true); return; }
     var btn = ev.target.closest("[data-tor-action]");
     if (!btn) return;
     var confirmMsg = btn.getAttribute("data-confirm");
@@ -77,17 +153,28 @@
     var action = btn.getAttribute("data-tor-action");
     var url = action === "newnym" ? "/api/tor/newnym" : "/api/tor/service/" + action;
     btn.disabled = true;
-    text("tor-msg", "Executando…");
+    setMsg("Executando…");
+    fastUntil = Date.now() + 90000;
     fetch(url, { method: "POST", credentials: "same-origin", headers: { "X-CSRF-Token": csrf, Accept: "application/json" } })
-      .then(function (r) { return r.json(); })
-      .then(function (d) { text("tor-msg", d.message || (d.ok ? "OK" : "Falha")); })
-      .catch(function () { text("tor-msg", "Falha de comunicação."); })
-      .finally(function () { btn.disabled = false; setTimeout(pollTor, 1500); });
+      .then(function (r) {
+        return r.text().then(function (body) {
+          var d = null;
+          try { d = JSON.parse(body); } catch (e) { /* resposta não-JSON (proxy/timeout) */ }
+          if (d) setMsg(d.message || (d.ok ? "OK" : "Falha"), !!d.ok);
+          else setMsg("Comando enviado (HTTP " + r.status + "); acompanhando o status…");
+        });
+      })
+      .catch(function () { setMsg("Comando enviado; acompanhando o status…"); })
+      .finally(function () {
+        btn.disabled = false;
+        pollTor();
+        if (action === "newnym") setTimeout(function () { loadDetails(true); }, 3000);
+      });
   });
 
   if ($("tor-pill")) {
     pollTor();
-    setInterval(pollTor, 10000);
     setInterval(pollStats, 30000);
+    if ($("tor-exit-ip")) { loadDetails(false); setInterval(function () { loadDetails(false); }, 300000); }
   }
 })();

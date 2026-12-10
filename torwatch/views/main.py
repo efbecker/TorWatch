@@ -45,8 +45,12 @@ def dashboard():
         """SELECT p.id, p.url, p.title, p.last_crawled_at FROM pages p
            ORDER BY p.last_crawled_at DESC LIMIT 8"""
     )
+    failures = db.query(
+        """SELECT url, status, attempts, last_error, next_run_at FROM crawl_queue
+           WHERE last_error <> '' ORDER BY coalesce(finished_at, next_run_at) DESC LIMIT 5"""
+    )
     return render_template("dashboard.html", stats=dashboard_stats(), alerts=alerts,
-                           recent=recent, workers=crawler_status())
+                           recent=recent, workers=crawler_status(), failures=failures)
 
 
 def _parse_date(value):

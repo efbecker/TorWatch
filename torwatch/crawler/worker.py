@@ -14,7 +14,7 @@ import signal
 import socket
 import time
 
-from .. import db, settings
+from .. import db, settings, tor_control
 from .. import watchlist as wl
 from . import fetcher, parser
 from .urls import onion_host
@@ -128,6 +128,8 @@ class Worker:
             return
 
         try:
+            if not tor_control.socks_open():
+                raise fetcher.TorUnavailable("SOCKS do Tor indisponível (Tor parado ou iniciando)")
             res = fetcher.fetch(self.session, url, int(cfg["request_timeout"]), int(cfg["max_page_bytes"]))
         except fetcher.TorUnavailable as exc:
             # Não penaliza o item: devolve à fila e aguarda o Tor

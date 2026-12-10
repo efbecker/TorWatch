@@ -14,7 +14,9 @@ os.environ.setdefault("TORWATCH_TRUSTED_PROXIES", "0")
 
 from pathlib import Path  # noqa: E402
 
-from torwatch import create_app, db, security  # noqa: E402
+from torwatch import create_app, db, security, tor_control  # noqa: E402
+
+tor_control.socks_open = lambda: True  # testes não dependem de um Tor real
 from torwatch.crawler import fetcher, parser, worker  # noqa: E402
 from torwatch.crawler.urls import normalize_onion_url  # noqa: E402
 
@@ -236,3 +238,14 @@ def test_password_policy():
     assert not security.password_problems("Uma$enhaBoa2026")
     assert security.password_problems("admin$Senha2026", "admin")
     assert not security.password_problems(security.generate_password())
+
+
+def test_tor_status_offline_and_details(app):
+    c = app.test_client()
+    _login(c)
+    d = c.get("/api/tor/status").get_json()
+    assert d["state"] in ("offline", "stopped", "bootstrapping") and "bootstrap_phase" in d
+    tor_control._cache["exit"] = (10**12, {"ip": "185.220.101.1", "is_tor": True, "country": "DE"})
+    tor_control._cache["server"] = (10**12, {"ip": "200.1.2.3", "country": "BR"})
+    d = c.get("/api/tor/details").get_json()
+    assert d["exit"]["ip"] == "185.220.101.1" and d["server"]["country"] == "BR"
