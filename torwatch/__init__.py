@@ -108,9 +108,25 @@ def create_app(testing: bool = False) -> Flask:
             resp.headers["Cache-Control"] = "no-store"
         return resp
 
+    import hashlib
+    _static_versions = {}
+
+    def static_url(filename):
+        """URL de arquivo estático com ?v=<hash do conteúdo> (cache busting no Cloudflare/navegador)."""
+        ver = _static_versions.get(filename)
+        if ver is None:
+            try:
+                with open(f"{app.static_folder}/{filename}", "rb") as fh:
+                    ver = hashlib.sha256(fh.read()).hexdigest()[:12]
+            except OSError:
+                ver = __version__
+            _static_versions[filename] = ver
+        return url_for("static", filename=filename, v=ver)
+
     @app.context_processor
     def inject_globals():
         return {
+            "static_url": static_url,
             "current_user": g.get("user"),
             "csrf_token": (g.user["csrf_token"] if g.get("user") else ""),
             "app_version": __version__,

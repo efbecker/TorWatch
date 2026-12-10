@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer">
   {% if csrf_token %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
   <title>{% block title %}TorWatch{% endblock %} · TorWatch</title>
-  <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="icon" href="{{ static_url('img/favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ static_url('css/app.css') }}">
 </head>
 <body class="{% block body_class %}{% endblock %}">
 {% if current_user %}
@@ -50,6 +50,6 @@
 {% if current_user %}
 <footer class="footer">TorWatch v{{ app_version }} · uso interno · coleta somente de texto via Tor</footer>
 {% endif %}
-<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+<script src="{{ static_url('js/app.js') }}"></script>
 </body>
 </html>
