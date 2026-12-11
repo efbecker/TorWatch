@@ -49,8 +49,10 @@ def dashboard():
         """SELECT url, status, attempts, last_error, next_run_at FROM crawl_queue
            WHERE last_error <> '' ORDER BY coalesce(finished_at, next_run_at) DESC LIMIT 5"""
     )
+    from datetime import timedelta
     return render_template("dashboard.html", stats=dashboard_stats(), alerts=alerts,
-                           recent=recent, workers=crawler_status(), failures=failures)
+                           recent=recent, workers=crawler_status(), failures=failures,
+                           yesterday=(date.today() - timedelta(days=1)).isoformat())
 
 
 def _parse_date(value):
@@ -109,10 +111,41 @@ def page_view(page_id):
 @bp.route("/dominios")
 def domains():
     q = (request.args.get("q") or "").strip().lower()[:70]
+    collected = request.args.get("coletados") == "1"
     rows = db.query(
         """SELECT d.*, (SELECT count(*) FROM pages p WHERE p.domain_id = d.id) AS pages
            FROM domains d WHERE (%s = '' OR d.host LIKE %s)
+             AND (NOT %s OR d.last_ok_at IS NOT NULL)
            ORDER BY d.last_seen_at DESC LIMIT 300""",
-        (q, f"%{q}%"),
+        (q, f"%{q}%", collected),
     )
-    return render_template("domains.html", domains=rows, q=q)
+    return render_template("domains.html", domains=rows, q=q, collected=collected)
+
+
+@bp.route("/ips")
+def ips():
+    q = (request.args.get("q") or "").strip()[:60]
+    try:
+        page = max(1, int(request.args.get("page", 1)))
+    except ValueError:
+        page = 1
+    per_page = 100
+    params = []
+    where = ""
+    if q:
+        kind, net = search_mod.classify(q)
+        if kind == "cidr":
+            where = "WHERE i.ip <<= %s::inet"
+            params.append(str(net))
+    rows = db.query(
+        f"""SELECT i.ip, family(i.ip) AS family, count(DISTINCT i.page_id) AS pages,
+                   count(DISTINCT p.domain_id) AS domains, max(p.last_crawled_at) AS last_seen,
+                   count(*) OVER () AS total
+            FROM page_ips i JOIN pages p ON p.id = i.page_id {where}
+            GROUP BY i.ip ORDER BY max(p.last_crawled_at) DESC, i.ip
+            LIMIT %s OFFSET %s""",
+        (*params, per_page, (page - 1) * per_page),
+    )
+    total = rows[0]["total"] if rows else 0
+    return render_template("ips.html", rows=rows, q=q, page=page, total=total,
+                           pages=max(1, -(-total // per_page)))

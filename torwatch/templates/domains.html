@@ -3,6 +3,7 @@
 {% block content %}
 <h1>Domínios .onion</h1>
 <form class="filters" method="get"><input type="search" name="q" value="{{ q }}" placeholder="filtrar domínio" maxlength="70">
+  <label class="check"><input type="checkbox" name="coletados" value="1" {{ 'checked' if collected }}> só coletados</label>
   <button class="btn btn-sm" type="submit">Filtrar</button></form>
 <table class="table compact">
   <thead><tr><th>Domínio</th><th>Páginas</th><th>Descoberto</th><th>Visto por último</th><th>Coletado com sucesso</th></tr></thead>

@@ -272,3 +272,14 @@ def test_boilerplate_removed_from_snippets(app):
     assert res["total"] == 4
     for r in res["results"]:
         assert "Unfortunately" not in r["snippet"] and r["snippet"]
+
+
+def test_dashboard_cards_are_links(app):
+    c = app.test_client()
+    _login(c)
+    html = c.get("/").text
+    hrefs = re.findall(r'<a href="([^"]+)" class="stat ', html)
+    assert len(hrefs) == 8
+    for h in hrefs:
+        assert c.get(h.replace("&amp;", "&")).status_code == 200, h
+    assert "/pesquisa?q=" in html and "/ips" in html and "status=new" in html

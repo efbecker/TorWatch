@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "partials/pagination.html" import pager %}
+{% block title %}IPs extraídos{% endblock %}
+{% block content %}
+<h1>IPs extraídos</h1>
+<form class="filters" method="get">
+  <input type="search" name="q" value="{{ q }}" placeholder="filtrar por IP ou bloco CIDR (ex.: 200.10.20.0/22)" maxlength="60">
+  <button class="btn btn-sm" type="submit">Filtrar</button>
+  <span class="muted small">{{ total }} IP(s) público(s)</span>
+</form>
+<table class="table compact">
+  <thead><tr><th>IP</th><th>Versão</th><th>Páginas</th><th>Domínios</th><th>Última vez visto</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr><td class="mono"><a href="{{ url_for('main.search', q=r.ip|string) }}">{{ r.ip }}</a></td>
+    <td>IPv{{ r.family }}</td><td>{{ r.pages }}</td><td>{{ r.domains }}</td>
+    <td class="small">{{ r.last_seen|dt }}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Nenhum IP extraído ainda.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{{ pager(page, pages, 'main.ips') }}
+{% endblock %}
