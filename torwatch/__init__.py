@@ -1,5 +1,8 @@
 """TorWatch - Monitoramento de Threat Intelligence na rede Tor."""
+import logging
+import os
 import secrets
+import socket
 from functools import wraps
 from urllib.parse import urlparse
 
@@ -138,8 +141,17 @@ def create_app(testing: bool = False) -> Flask:
 
     from .views import register_blueprints
     from .filters import register_filters
+    from . import eventlog
     register_blueprints(app)
     register_filters(app)
+    eventlog.install(f"web ({socket.gethostname()}:{os.getpid()})")
+
+    @app.errorhandler(500)
+    def server_error(err):
+        logging.getLogger("torwatch.web").error(
+            "Erro interno em %s %s", request.method, request.path,
+            exc_info=getattr(err, "original_exception", None) or err)
+        return "Erro interno. O detalhe foi registrado em Logs.", 500
 
     @app.errorhandler(400)
     @app.errorhandler(403)

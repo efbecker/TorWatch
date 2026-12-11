@@ -34,6 +34,7 @@
     <a href="{{ url_for('sources.index') }}" class="{{ 'active' if ep.startswith('sources.') }}">Fontes &amp; Fila</a>
     <a href="{{ url_for('main.domains') }}" class="{{ 'active' if ep == 'main.domains' }}">Domínios</a>
     {% if current_user.role == 'admin' %}
+    <a href="{{ url_for('logs.index') }}" class="{{ 'active' if ep.startswith('logs.') }}">Logs</a>
     <a href="{{ url_for('admin.users') }}" class="{{ 'active' if ep.startswith('admin.') }}">Administração</a>
     {% endif %}
   </nav>

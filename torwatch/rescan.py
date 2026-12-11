@@ -56,6 +56,7 @@ def start(user=None, ip=None) -> bool:
 
 def run(state: dict, user=None, ip=None) -> dict:
     last_id = 0
+    log.info("Reaplicando a watchlist em %d página(s)", state["total"])
     try:
         while True:
             with db.connection() as conn:
@@ -76,6 +77,7 @@ def run(state: dict, user=None, ip=None) -> dict:
     state["running"] = False
     state["finished_at"] = int(time.time())
     _save(state)
+    log.info("Watchlist reaplicada: %d página(s), %d alerta(s) novo(s)", state["done"], state["alerts"])
     try:
         audit.log("watchlist_rescan", user=user, ip=ip, pages=state["done"], new_alerts=state["alerts"],
                   error=state["error"])

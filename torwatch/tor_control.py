@@ -316,6 +316,12 @@ def _job(do_exit, do_server):
                 "ip": None, "error": "SOCKS do Tor fechado (Tor parado ou iniciando)",
                 "checked_at": int(time.time())}
             _save("tor_exit", info)
+            if info.get("ip"):
+                log.info("IP de saída do Tor: %s (%s)", info["ip"],
+                         " · ".join(x for x in (info.get("city"), info.get("country"), info.get("org")) if x),
+                         extra={"details": info})
+            else:
+                log.warning("IP de saída indisponível: %s", info.get("error"))
         if do_server:
             _save("server_info", _server_info())
     except Exception:
@@ -361,6 +367,7 @@ def new_identity() -> dict:
         if not ctl.is_newnym_available():
             return {"ok": False, "message": f"Aguarde {ctl.get_newnym_wait():.0f}s para nova rotação."}
         ctl.signal(Signal.NEWNYM)
+    log.info("Novo circuito solicitado (NEWNYM)")
     _invalidate("exit")
     return {"ok": True, "message": "Novo circuito solicitado (SIGNAL NEWNYM). Novas conexões usarão outra saída."}
 
@@ -377,7 +384,9 @@ def service_action(action: str) -> dict:
     except (OSError, subprocess.SubprocessError) as exc:
         return {"ok": False, "message": str(exc)[:300]}
     if out.returncode != 0:
+        log.error("systemctl %s %s falhou: %s", action, config.TOR_SERVICE, (out.stderr or out.stdout).strip()[:300])
         return {"ok": False, "message": (out.stderr or out.stdout).strip()[:300] or "falha"}
     _invalidate("exit")
+    log.info("Serviço do Tor: %s solicitado pelo painel", action)
     labels = {"start": "Iniciando", "restart": "Reiniciando", "stop": "Parando"}
     return {"ok": True, "message": f"{labels[action]} o Tor… acompanhe o progresso acima."}

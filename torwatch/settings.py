@@ -7,6 +7,7 @@ DEFAULTS = {
     "crawler_enabled": True,
     "discover_new_domains": True,
     "crawler_workers": 2,
+    "log_retention_days": 7,
     "max_depth_global": 3,
     "request_delay_min": 5,
     "request_delay_max": 15,
@@ -25,6 +26,7 @@ DEFAULTS = {
 INT_BOUNDS = {
     "max_depth_global": (0, 5),
     "crawler_workers": (1, 8),
+    "log_retention_days": (1, 90),
     "request_delay_min": (0, 600),
     "request_delay_max": (0, 600),
     "request_timeout": (10, 180),

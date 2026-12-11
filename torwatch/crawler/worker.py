@@ -14,7 +14,7 @@ import signal
 import socket
 import time
 
-from .. import boilerplate, db, ingest, settings, tor_control
+from .. import boilerplate, db, eventlog, ingest, settings, tor_control
 from .. import connectors
 from .. import watchlist as wl
 from . import fetcher, parser
@@ -107,6 +107,15 @@ class Worker:
             ).fetchall():
                 boilerplate.update_domain(conn, row["id"])
 
+    def prune_logs(self):
+        """Apaga logs mais antigos que a retenção (no máximo uma vez por hora)."""
+        if time.monotonic() - getattr(self, "_last_prune", -1e9) < 3600:
+            return
+        self._last_prune = time.monotonic()
+        removed = eventlog.prune(int(self.cfg.get("log_retention_days", 7)))
+        if removed:
+            log.info("Retenção de logs: %d evento(s) antigos removidos", removed)
+
     def queue_discovered(self):
         """Coloca na fila a página inicial de .onion já descobertos que nunca foram coletados
         (ex.: descobertos antes da descoberta automática existir)."""
@@ -168,6 +177,7 @@ class Worker:
                 (str(exc), item["id"]),
             )
             self.heartbeat("waiting_tor")
+            log.warning("Aguardando o Tor: %s", exc)
             time.sleep(30)
             return
         except fetcher.FetchError as exc:
@@ -182,7 +192,9 @@ class Worker:
                 )
             else:
                 self._finish(item, "error" if exc.retryable else "skipped", str(exc))
-            log.info("Falha %s: %s", url, exc)
+            log.warning("Falha ao coletar %s: %s", url, exc,
+                        extra={"details": {"url": url, "attempt": item["attempts"],
+                                           "retry": bool(exc.retryable and item["attempts"] <= max_retries)}})
             return
 
         data = parser.parse(res["url"], res["body"], res["content_type"])
@@ -192,6 +204,9 @@ class Worker:
         log.info("OK %s (%d bytes, %d links, %d IPs, %d alertas)", url, res["size"],
                  len(data["links"]), len(data["ips"]), len(new_alerts))
         if new_alerts:
+            logging.getLogger("torwatch.watchlist").warning(
+                "%d alerta(s) da watchlist em %s", len(new_alerts), url,
+                extra={"details": {"rules": sorted({a["rule"] for a in new_alerts})[:20]}})
             wl.notify_webhook(new_alerts, url)
 
     def _finish(self, item, status, error):
@@ -236,9 +251,12 @@ class Worker:
             if not host:
                 continue
             # Domínio novo descoberto: registra mesmo que não vá ser coletado
-            conn.execute(
-                "INSERT INTO domains (host) VALUES (%s) ON CONFLICT (host) DO UPDATE SET last_seen_at = now()",
-                (host,))
+            new = conn.execute(
+                """INSERT INTO domains (host) VALUES (%s)
+                   ON CONFLICT (host) DO UPDATE SET last_seen_at = now()
+                   RETURNING (xmax = 0) AS inserted""", (host,)).fetchone()
+            if new and new["inserted"]:
+                log.info("Novo .onion descoberto: %s", host, extra={"details": {"via": item["url"]}})
             internal = host in (item["host"], seed_host)
             if internal or not same_only:
                 if next_depth <= max_depth:
@@ -269,6 +287,7 @@ class Worker:
                     self.reload_settings()
                     self.release_stale()
                     self.backfill_boilerplate()
+                    self.prune_logs()
                     self.heartbeat("connectors")
                     connectors.run_due()
                     if self.cfg["crawler_enabled"]:
@@ -314,7 +333,9 @@ def _child_main(index: int):
                         format=f"%(asctime)s %(levelname)s %(name)s[w{index}]: %(message)s")
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
-    Worker(index).run()
+    w = Worker(index)
+    eventlog.install(f"crawler-{index} ({w.worker_id})")
+    w.run()
 
 
 def desired_workers() -> int:
@@ -335,6 +356,8 @@ def main():
                         format="%(asctime)s %(levelname)s %(name)s[sup]: %(message)s")
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
+    eventlog.install(f"supervisor ({socket.gethostname()}:{os.getpid()})")
+    log.info("Supervisor do crawler iniciado")
     ctx = mp.get_context("spawn")
     procs = {}
     while _running:

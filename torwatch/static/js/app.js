@@ -239,4 +239,237 @@
     }
     poll();
   })();
+
+  // ------------------------------------------------------------------
+  // Tela Logs
+  // ------------------------------------------------------------------
+  (function () {
+    if (!document.querySelector("[data-logs]")) return;
+    var SRC = { crawler: "Crawler", tor: "Tor", connector: "Conectores", watchlist: "Watchlist", web: "Painel web", system: "Sistema" };
+    var LVL = { info: "info", warning: "aviso", error: "erro" };
+    var tbody = $("log-rows"), MAX_ROWS = 600;
+    var st = { source: "", level: "", worker: "", q: "", newest: 0, oldest: 0, live: true, pending: [], timer: null, seq: 0 };
+
+    function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+    function fmtTime(iso) {
+      var d = new Date(iso), now = new Date();
+      var t = d.toLocaleTimeString("pt-BR", { hour12: false });
+      return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " " + t;
+    }
+    function params(extra) {
+      var p = new URLSearchParams();
+      if (st.source) p.set("source", st.source);
+      if (st.level) p.set("level", st.level);
+      if (st.worker) p.set("worker", st.worker);
+      if (st.q) p.set("q", st.q);
+      Object.keys(extra || {}).forEach(function (k) { p.set(k, extra[k]); });
+      return p.toString();
+    }
+    function getJSON(url) {
+      return fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
+        .then(function (r) { if (r.status === 401) { window.location = "/login"; } return r.json(); });
+    }
+
+    function buildRow(r) {
+      var tr = el("tr", "lv-" + r.level);
+      tr.dataset.id = r.id;
+      var tdT = el("td", "log-time", fmtTime(r.ts)); tdT.title = new Date(r.ts).toLocaleString("pt-BR");
+      var tdL = el("td"); tdL.appendChild(el("span", "lvl lvl-" + r.level, LVL[r.level] || r.level));
+      var tdS = el("td"); tdS.appendChild(el("span", "src src-" + r.source, SRC[r.source] || r.source));
+      var tdP = el("td", "log-proc hide-sm", r.worker); tdP.title = r.worker;
+      var tdM = el("td", "log-msg", r.message);
+      tr.appendChild(tdT); tr.appendChild(tdL); tr.appendChild(tdS); tr.appendChild(tdP); tr.appendChild(tdM);
+      if (r.details) {
+        tr.classList.add("has-details");
+        tdM.appendChild(el("span", "more", "▸ detalhes"));
+        tr.addEventListener("click", function () {
+          var next = tr.nextSibling;
+          if (next && next.classList && next.classList.contains("log-details")) { next.remove(); return; }
+          var d = el("tr", "log-details"), td = el("td"); td.colSpan = 5;
+          var tb = r.details.traceback; var copy = Object.assign({}, r.details); delete copy.traceback;
+          var pre = el("pre", null, (Object.keys(copy).length ? JSON.stringify(copy, null, 2) : "") + (tb ? "\n" + tb : ""));
+          td.appendChild(pre); d.appendChild(td); tr.parentNode.insertBefore(d, tr.nextSibling);
+        });
+      }
+      return tr;
+    }
+    function trim() {
+      while (tbody.rows.length > MAX_ROWS) tbody.deleteRow(tbody.rows.length - 1);
+      var ids = tbody.querySelectorAll("tr[data-id]");
+      if (ids.length) st.oldest = +ids[ids.length - 1].dataset.id;
+    }
+    function prepend(rows, fresh) {
+      for (var i = rows.length - 1; i >= 0; i--) {
+        var tr = buildRow(rows[i]);
+        if (fresh) tr.classList.add("fresh");
+        tbody.insertBefore(tr, tbody.firstChild);
+      }
+      if (rows.length) st.newest = Math.max(st.newest, rows[0].id);
+      trim();
+    }
+    function setStatus() {
+      text("log-status", (st.live ? "Ao vivo · " : "Pausado · ") + "atualizado às " + new Date().toLocaleTimeString("pt-BR", { hour12: false }));
+    }
+    function showPending() {
+      var b = $("log-new");
+      if (!st.pending.length) { b.hidden = true; return; }
+      b.hidden = false;
+      b.textContent = st.pending.length + " evento(s) novo(s) · mostrar";
+    }
+
+    function summary(d) {
+      var s = d.summary; if (!s) return;
+      text("sum-errors", s.errors_1h); text("sum-warnings", s.warnings_1h);
+      text("sum-events", (s.events_24h || 0).toLocaleString("pt-BR")); text("sum-discovered", s.discovered_24h);
+      var list = $("log-top-list"); list.textContent = "";
+      (s.top || []).forEach(function (t) {
+        var li = el("li");
+        li.appendChild(el("span", "badge", t.count + "×")); li.appendChild(document.createTextNode(" "));
+        li.appendChild(el("span", "src src-" + t.source, SRC[t.source] || t.source)); li.appendChild(document.createTextNode(" "));
+        li.appendChild(el("span", "log-top-msg", t.message));
+        li.title = "Filtrar por esta falha";
+        li.addEventListener("click", function () {
+          var words = t.message.split("…")[0].trim().slice(0, 60);
+          $("log-q").value = words; st.q = words; st.level = "warning"; $("log-level").value = "warning"; reload();
+        });
+        list.appendChild(li);
+      });
+      $("log-top").hidden = !(s.top || []).length;
+      var sel = $("log-worker"), cur = sel.value;
+      while (sel.options.length > 1) sel.remove(1);
+      (d.workers || []).forEach(function (w) { var o = el("option", null, w); o.value = w; sel.appendChild(o); });
+      sel.value = cur;
+    }
+
+    function reload() {
+      var seq = ++st.seq;
+      st.loading = true;
+      st.newest = 0; st.oldest = 0; st.pending = []; showPending();
+      tbody.textContent = "";
+      var tr = el("tr"), td = el("td", "muted", "Carregando…"); td.colSpan = 5; tr.appendChild(td); tbody.appendChild(tr);
+      getJSON("/api/logs/events?" + params({ summary: "1", limit: 200 })).then(function (d) {
+        if (seq !== st.seq) return;
+        tbody.textContent = "";
+        if (!d.rows.length) {
+          var r = el("tr"), c = el("td", "muted", "Nenhum evento com estes filtros."); c.colSpan = 5; r.appendChild(c); tbody.appendChild(r);
+        }
+        prepend(d.rows, false);
+        summary(d);
+        $("log-more").hidden = d.rows.length < 200;
+        setStatus();
+      }).catch(function () { text("log-status", "Falha ao carregar os eventos."); })
+        .finally(function () { if (seq === st.seq) st.loading = false; });
+    }
+
+    function tick() {
+      clearTimeout(st.timer);
+      if (st.loading) { st.timer = setTimeout(tick, 1000); return; }
+      var seq = st.seq, polls = (tick.n = (tick.n || 0) + 1);
+      getJSON("/api/logs/events?" + params({ after: st.newest || 0, limit: 200, summary: polls % 5 === 0 ? "1" : "0" }))
+        .then(function (d) {
+          if (seq !== st.seq) return;
+          summary(d);
+          if (d.rows.length) {
+            if (!st.newest && tbody.querySelector("td.muted")) tbody.textContent = "";
+            if (st.live) prepend(d.rows, true);
+            else { st.pending = d.rows.concat(st.pending); st.newest = Math.max(st.newest, d.rows[0].id); showPending(); }
+          }
+          setStatus();
+        })
+        .catch(function () {})
+        .finally(function () { st.timer = setTimeout(tick, 3000); });
+    }
+
+    function setLive(on) {
+      st.live = on;
+      var b = $("log-live"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.querySelector("span").textContent = on ? "Ao vivo" : "Pausado";
+      if (on && st.pending.length) { prepend(st.pending, true); st.pending = []; showPending(); }
+      setStatus();
+    }
+
+    // Filtros
+    $("log-sources").addEventListener("click", function (ev) {
+      var b = ev.target.closest("[data-source]"); if (!b) return;
+      this.querySelectorAll(".log-chip").forEach(function (c) { c.classList.toggle("active", c === b); });
+      st.source = b.dataset.source; reload();
+    });
+    $("log-level").addEventListener("change", function () { st.level = this.value; reload(); });
+    $("log-worker").addEventListener("change", function () { st.worker = this.value; reload(); });
+    var qTimer;
+    $("log-q").addEventListener("input", function () {
+      var v = this.value.trim(); clearTimeout(qTimer);
+      qTimer = setTimeout(function () { st.q = v; reload(); }, 350);
+    });
+    document.querySelectorAll("[data-quick]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var k = b.dataset.quick;
+        st.worker = ""; $("log-worker").value = "";
+        if (k === "discovered") { st.level = ""; st.q = "Novo .onion"; st.source = "crawler"; }
+        else { st.level = k; st.q = ""; st.source = ""; }
+        $("log-level").value = st.level; $("log-q").value = st.q;
+        document.querySelectorAll(".log-chip").forEach(function (c) { c.classList.toggle("active", c.dataset.source === st.source); });
+        reload();
+      });
+    });
+    $("log-live").addEventListener("click", function () { setLive(!st.live); });
+    $("log-new").addEventListener("click", function () { setLive(true); window.scrollTo({ top: 0, behavior: "smooth" }); });
+    $("log-more").addEventListener("click", function () {
+      var btn = this; btn.disabled = true;
+      getJSON("/api/logs/events?" + params({ before: st.oldest, limit: 200 })).then(function (d) {
+        d.rows.forEach(function (r) { tbody.appendChild(buildRow(r)); });
+        if (d.rows.length) st.oldest = d.rows[d.rows.length - 1].id;
+        btn.hidden = d.rows.length < 200;
+      }).finally(function () { btn.disabled = false; });
+    });
+    // Rolou para baixo para ler: pausa sozinho; voltou ao topo: retoma
+    var autoPaused = false;
+    window.addEventListener("scroll", function () {
+      if (window.scrollY > 400 && st.live) { autoPaused = true; setLive(false); }
+      else if (window.scrollY < 120 && autoPaused) { autoPaused = false; setLive(true); }
+    }, { passive: true });
+
+    // ---------------- Logs do sistema ----------------
+    var sys = { timer: null, live: false, loaded: false };
+    function loadSys() {
+      clearTimeout(sys.timer);
+      var p = new URLSearchParams({ source: $("sys-source").value, lines: $("sys-lines").value,
+                                    level: $("sys-level").value, q: $("sys-q").value.trim() });
+      getJSON("/api/logs/system?" + p.toString()).then(function (d) {
+        var box = $("sys-lines-box"); box.textContent = "";
+        var err = $("sys-error"); err.hidden = !d.error; err.textContent = d.error || "";
+        if (!d.rows.length) box.appendChild(el("span", "muted", d.error ? "Sem linhas para mostrar." : ($("sys-q").value.trim() || $("sys-level").value ? "Nenhuma linha com estes filtros." : "Nenhuma linha registrada ainda.")));
+        d.rows.forEach(function (r) {
+          var line = el("div", "sl-" + r.level);
+          if (r.ts) line.appendChild(el("span", "sl-ts", fmtTime(r.ts)));
+          if (r.unit && r.ts) line.appendChild(el("span", "sl-unit", r.unit));
+          line.appendChild(document.createTextNode(r.text));
+          box.appendChild(line);
+        });
+        text("sys-status", d.rows.length + " linha(s) · mais recentes no topo · atualizado às " + new Date().toLocaleTimeString("pt-BR", { hour12: false }));
+      }).catch(function () { text("sys-status", "Falha ao carregar."); })
+        .finally(function () { if (sys.live) sys.timer = setTimeout(loadSys, 5000); });
+    }
+    ["sys-source", "sys-lines", "sys-level"].forEach(function (id) { $(id).addEventListener("change", loadSys); });
+    var sqTimer;
+    $("sys-q").addEventListener("input", function () { clearTimeout(sqTimer); sqTimer = setTimeout(loadSys, 350); });
+    $("sys-refresh").addEventListener("click", loadSys);
+    $("sys-live").addEventListener("click", function () {
+      sys.live = !sys.live; this.classList.toggle("on", sys.live); this.setAttribute("aria-pressed", sys.live ? "true" : "false");
+      if (sys.live) loadSys(); else clearTimeout(sys.timer);
+    });
+
+    // Abas (lembra a última pelo #hash)
+    function showTab(name) {
+      document.querySelectorAll("[data-log-tab]").forEach(function (b) { b.classList.toggle("active", b.dataset.logTab === name); });
+      $("tab-events").hidden = name !== "events"; $("tab-system").hidden = name !== "system";
+      if (name === "system" && !sys.loaded) { sys.loaded = true; loadSys(); }
+      if (history.replaceState) history.replaceState(null, "", name === "system" ? "#sistema" : "#eventos");
+    }
+    document.querySelectorAll("[data-log-tab]").forEach(function (b) { b.addEventListener("click", function () { showTab(b.dataset.logTab); }); });
+
+    showTab(window.location.hash === "#sistema" ? "system" : "events");
+    reload();
+    st.timer = setTimeout(tick, 3000);
+  })();
 })();

@@ -84,6 +84,7 @@ if ! id "$APP_USER" >/dev/null 2>&1; then
   useradd --system --home-dir "$BASE_DIR" --no-create-home --shell /usr/sbin/nologin "$APP_USER"
 fi
 usermod -a -G debian-tor "$APP_USER"   # leitura do cookie do ControlPort
+usermod -a -G adm,systemd-journal "$APP_USER" 2>/dev/null || usermod -a -G adm "$APP_USER"   # tela Logs (journal e Apache)
 
 # -----------------------------------------------------------------------------
 log "3/9 Copiando aplicação para ${APP_DIR}..."

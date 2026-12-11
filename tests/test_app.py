@@ -33,7 +33,7 @@ def clean_db():
         conn.execute(sql)
         conn.execute("""TRUNCATE users, sessions, login_attempts, audit_log, sources, domains,
                         crawl_queue, pages, watchlist_rules, alerts, crawler_heartbeat, connectors,
-                        runtime_cache
+                        runtime_cache, event_log
                         RESTART IDENTITY CASCADE""")
     db.execute("INSERT INTO users (username, password_hash, role) VALUES ('admin', %s, 'admin')",
                (security.hash_password(PASSWORD),))
@@ -437,3 +437,41 @@ def test_rescan_job_progress_and_substring_fallback(app):
     assert search.search("hacker")["total"] == 2
     r = search.search("zhacker")  # só existe dentro de outra palavra
     assert r["total"] == 1 and r["fallback"] is True
+
+
+def test_logs_page_events_and_system(app, tmp_path, monkeypatch):
+    import logging
+    from torwatch import syslogs
+    logging.getLogger("torwatch.crawler").warning("Falha ao coletar http://x.onion/: Timeout",
+                                                  extra={"details": {"url": "http://x.onion/"}})
+    logging.getLogger("torwatch.tor").info("Novo circuito solicitado (NEWNYM)")
+    c = app.test_client()
+    _login(c, "ana")
+    assert c.get("/logs").status_code == 403
+    assert c.get("/api/logs/events").status_code == 403
+    c = app.test_client()
+    _login(c)
+    assert c.get("/logs").status_code == 200
+    d = c.get("/api/logs/events?summary=1").get_json()
+    msgs = [r["message"] for r in d["rows"]]
+    assert "Novo circuito solicitado (NEWNYM)" in msgs and d["summary"]["warnings_1h"] >= 1
+    assert d["summary"]["top"][0]["source"] == "crawler"
+    only = c.get("/api/logs/events?source=crawler&level=warning").get_json()["rows"]
+    assert only and all(r["source"] == "crawler" and r["level"] == "warning" for r in only)
+    assert only[0]["details"]["url"] == "http://x.onion/"
+    newest = max(r["id"] for r in d["rows"])
+    assert c.get(f"/api/logs/events?after={newest}").get_json()["rows"] == []
+    assert c.get("/api/logs/events?q=NEWNYM").get_json()["rows"][0]["source"] == "tor"
+    # logs do Apache (arquivo) com filtro de nível
+    (tmp_path / "torwatch_access.log").write_text(
+        '1.1.1.1 - - [x] "GET / HTTP/1.1" 200 10\n2.2.2.2 - - [x] "GET /x HTTP/1.1" 502 10\n')
+    monkeypatch.setattr(syslogs, "APACHE_DIR", str(tmp_path))
+    r = c.get("/api/logs/system?source=apache_access&level=error").get_json()
+    assert [x["text"][:7] for x in r["rows"]] == ["2.2.2.2"]
+    r = c.get("/api/logs/system?source=apache_error").get_json()
+    assert r["ok"] is False and "não existe" in r["error"]
+    assert c.get("/api/logs/system?source=../../etc").get_json()["error"] == "Fonte inválida."
+    # retenção
+    db.execute("UPDATE event_log SET ts = now() - interval '10 days' WHERE source = 'tor'")
+    from torwatch import eventlog
+    assert eventlog.prune(7) >= 1

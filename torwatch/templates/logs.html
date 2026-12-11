@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Logs{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Logs</h1>
+  <div class="seg" role="tablist">
+    <button type="button" class="seg-btn active" data-log-tab="events" role="tab">Eventos do TorWatch</button>
+    <button type="button" class="seg-btn" data-log-tab="system" role="tab">Logs do sistema</button>
+  </div>
+</div>
+
+<section id="tab-events" data-logs>
+  <div class="log-summary">
+    <button type="button" class="log-stat log-stat-err" data-quick="error"><span class="log-stat-n" id="sum-errors">–</span><span>erros na última hora</span></button>
+    <button type="button" class="log-stat log-stat-warn" data-quick="warning"><span class="log-stat-n" id="sum-warnings">–</span><span>avisos na última hora</span></button>
+    <div class="log-stat"><span class="log-stat-n" id="sum-events">–</span><span>eventos nas últimas 24 h</span></div>
+    <button type="button" class="log-stat log-stat-ok" data-quick="discovered"><span class="log-stat-n" id="sum-discovered">–</span><span>.onion novos em 24 h</span></button>
+  </div>
+
+  <details class="card log-top" id="log-top" hidden>
+    <summary>Falhas mais comuns nas últimas 24 h</summary>
+    <ol class="log-top-list" id="log-top-list"></ol>
+  </details>
+
+  <div class="card log-toolbar">
+    <div class="log-chips" id="log-sources">
+      <button type="button" class="log-chip active" data-source="">Todos</button>
+      {% for key, label in sources.items() %}<button type="button" class="log-chip src-{{ key }}" data-source="{{ key }}">{{ label }}</button>{% endfor %}
+    </div>
+    <div class="log-filters">
+      <select id="log-level" aria-label="Nível">
+        <option value="">Todos os níveis</option>
+        <option value="warning">Avisos e erros</option>
+        <option value="error">Somente erros</option>
+      </select>
+      <select id="log-worker" aria-label="Worker"><option value="">Todos os processos</option></select>
+      <input type="search" id="log-q" placeholder="Filtrar texto (URL, .onion, mensagem…)" maxlength="200">
+      <button type="button" class="btn btn-sm log-live on" id="log-live" aria-pressed="true"><i></i><span>Ao vivo</span></button>
+    </div>
+  </div>
+
+  <div class="card log-card">
+    <button type="button" class="log-new" id="log-new" hidden></button>
+    <div class="table-wrap">
+      <table class="log-table">
+        <thead><tr><th>Hora</th><th>Nível</th><th>Origem</th><th class="hide-sm">Processo</th><th>Mensagem</th></tr></thead>
+        <tbody id="log-rows"><tr><td colspan="5" class="muted">Carregando…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="log-foot">
+      <span class="small muted" id="log-status"></span>
+      <button type="button" class="btn btn-sm" id="log-more" hidden>Carregar mais antigos</button>
+    </div>
+  </div>
+</section>
+
+<section id="tab-system" hidden>
+  <div class="card log-toolbar">
+    <div class="log-filters">
+      <select id="sys-source" aria-label="Fonte">
+        {% for key, s in sys_sources.items() %}<option value="{{ key }}">{{ s.label }}</option>{% endfor %}
+      </select>
+      <select id="sys-lines" aria-label="Linhas">
+        {% for n in line_choices %}<option value="{{ n }}" {{ 'selected' if n == 200 }}>últimas {{ n }} linhas</option>{% endfor %}
+      </select>
+      <select id="sys-level" aria-label="Nível">
+        <option value="">Todos os níveis</option>
+        <option value="warning">Avisos e erros</option>
+        <option value="error">Somente erros</option>
+      </select>
+      <input type="search" id="sys-q" placeholder="Filtrar texto" maxlength="200">
+      <button type="button" class="btn btn-sm log-live" id="sys-live" aria-pressed="false"><i></i><span>Atualizar a cada 5 s</span></button>
+      <button type="button" class="btn btn-sm" id="sys-refresh">Recarregar</button>
+    </div>
+  </div>
+  <div class="flash flash-warning" id="sys-error" hidden></div>
+  <div class="card log-card">
+    <div class="syslog" id="sys-lines-box"><span class="muted">Carregando…</span></div>
+    <div class="log-foot"><span class="small muted" id="sys-status"></span></div>
+  </div>
+</section>
+{% endblock %}

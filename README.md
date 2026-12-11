@@ -95,6 +95,17 @@ Instalação a partir de um clone local: `sudo ./install.sh` (mesmas opções).
 
 ---
 
+## Logs
+
+Menu **Logs** (administradores):
+
+- **Eventos do TorWatch:** coletas, falhas, novos `.onion` descobertos, Tor (NEWNYM, IP de saída, start/stop),
+  conectores, alertas da watchlist e erros do painel. A lista é atualizada ao vivo, tem filtros por origem, nível,
+  processo e texto, pausa (também pausa sozinha quando você rola a página), resumo de erros e avisos da última hora
+  e uma lista das falhas mais comuns. Os eventos ficam no PostgreSQL (`event_log`) por 7 dias (ajustável em Configurações).
+- **Logs do sistema:** journal do Tor, do crawler, do serviço web e do PostgreSQL, além dos logs de erro e de acesso do
+  Apache (somente leitura; o serviço web roda com os grupos `adm` e `systemd-journal`).
+
 ## Conectores de CTI (APIs)
 
 Em **Administração › Conectores de CTI** é possível cadastrar fontes externas. Os itens

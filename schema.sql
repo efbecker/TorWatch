@@ -80,6 +80,7 @@ INSERT INTO settings (key, value) VALUES
     ('crawler_enabled',          'true'),
     ('discover_new_domains',     'true'),
     ('crawler_workers',          '2'),
+    ('log_retention_days',       '7'),
     ('max_depth_global',         '3'),
     ('request_delay_min',        '5'),
     ('request_delay_max',        '15'),
@@ -313,3 +314,19 @@ CREATE TABLE IF NOT EXISTS runtime_cache (
     value       JSONB       NOT NULL DEFAULT '{}'::jsonb,
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ---------------------------------------------------------------------
+-- Logs de eventos do TorWatch (tela Logs). Retenção: setting log_retention_days.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS event_log (
+    id       BIGSERIAL   PRIMARY KEY,
+    ts       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    level    VARCHAR(8)  NOT NULL DEFAULT 'info' CHECK (level IN ('debug', 'info', 'warning', 'error')),
+    source   VARCHAR(16) NOT NULL DEFAULT 'system',
+    worker   VARCHAR(80) NOT NULL DEFAULT '',
+    message  TEXT        NOT NULL,
+    details  JSONB
+);
+CREATE INDEX IF NOT EXISTS event_log_ts_idx ON event_log (ts DESC);
+CREATE INDEX IF NOT EXISTS event_log_source_idx ON event_log (source, id DESC);
+CREATE INDEX IF NOT EXISTS event_log_level_idx ON event_log (level, id DESC) WHERE level IN ('warning', 'error');
