@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Conectores de CTI{% endblock %}
+{% macro field_input(f, value, mask) %}
+  {% if f.kind == 'bool' %}
+    <label class="check"><input type="checkbox" name="{{ f.name }}" value="1" {{ 'checked' if value in (True, '1', 'true', 'on') }}> {{ f.label }}</label>
+  {% elif f.kind == 'textarea' %}
+    <label class="span-all">{{ f.label }}{{ ' *' if f.required }}
+      <textarea name="{{ f.name }}" rows="2" maxlength="5000">{{ value if value is not none else f.default }}</textarea></label>
+  {% elif f.kind == 'secret' %}
+    <label>{{ f.label }}{{ ' *' if f.required }}
+      <input type="password" name="{{ f.name }}" autocomplete="new-password" maxlength="2000"
+             value="{{ mask if value else '' }}" placeholder="{{ 'mantida (digite para trocar)' if value else 'cole a chave aqui' }}"></label>
+  {% else %}
+    <label>{{ f.label }}{{ ' *' if f.required }}
+      <input type="{{ 'number' if f.kind == 'number' else 'text' }}" name="{{ f.name }}" maxlength="2000"
+             value="{{ value if value not in (none, '') else f.default }}"></label>
+  {% endif %}
+  {% if f.help %}<small class="muted field-help">{{ f.help }}</small>{% endif %}
+{% endmacro %}
+
+{% block content %}
+<h1>Administração</h1>
+{% include "admin/_nav.html" %}
+
+<p class="muted">Conectores trazem inteligência de fontes externas por API para o mesmo índice das páginas .onion:
+os itens aparecem na Pesquisa, os IPs/e-mails/hashes são extraídos e tudo passa pela Watchlist, gerando alertas e webhooks.
+O worker do crawler executa cada conector no intervalo configurado.</p>
+
+{% if rows %}
+<h2>Conectores ativos</h2>
+{% for c in rows %}
+{% set cls = classes.get(c.kind) %}
+<details class="card connector {{ 'row-off' if not c.enabled }}">
+  <summary class="connector-head">
+    <strong>{{ c.name }}</strong>
+    <span class="muted small">{{ cls.label if cls else c.kind }}</span>
+    <span class="badge {{ 'badge-ok' if c.last_status == 'ok' else 'badge-off' if c.last_status == 'error' else '' }}">
+      {{ {'ok': 'OK', 'error': 'Erro', 'never': 'Aguardando 1ª execução'}.get(c.last_status, c.last_status) }}</span>
+    {% if not c.enabled %}<span class="badge">pausado</span>{% endif %}
+    <span class="muted small right">{{ c.pages }} item(ns) · última execução {{ c.last_run_at|ago }}</span>
+  </summary>
+  {% if c.last_message %}<p class="small {{ 'err-text' if c.last_status == 'error' else 'muted' }}">{{ c.last_message }}</p>{% endif %}
+  {% if cls %}
+  <form method="post" action="{{ url_for('admin.connector_update', cid=c.id) }}" class="settings-form" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <fieldset>
+      <label>Nome <input type="text" name="name" value="{{ c.name }}" maxlength="120"></label>
+      <label>Intervalo (minutos) <input type="number" name="interval_minutes" value="{{ c.interval_minutes }}" min="5" max="10080"></label>
+      <label class="check"><input type="checkbox" name="enabled" value="1" {{ 'checked' if c.enabled }}> Ativo</label>
+      {% for f in cls.fields %}<div class="field {{ 'span-all' if f.kind == 'textarea' }}">{{ field_input(f, c.config.get(f.name), mask) }}</div>{% endfor %}
+    </fieldset>
+    <div class="btn-row">
+      <button class="btn btn-primary btn-sm" type="submit">Salvar</button>
+    </div>
+  </form>
+  {% endif %}
+  <div class="btn-row">
+    <form method="post" action="{{ url_for('admin.connector_run', cid=c.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn btn-sm" type="submit">Executar agora</button></form>
+    <a class="btn btn-sm btn-ghost" href="{{ url_for('main.search', q='', domain=cls.host if cls else '') }}">Ver itens</a>
+    <form method="post" action="{{ url_for('admin.connector_delete', cid=c.id) }}" data-confirm="Remover o conector? Os itens já indexados permanecem.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn btn-sm btn-danger" type="submit">Remover</button></form>
+  </div>
+</details>
+{% endfor %}
+{% endif %}
+
+<h2>Adicionar conector</h2>
+<div class="connector-catalog">
+{% for cls in catalog %}
+<details class="card">
+  <summary class="connector-head"><strong>{{ cls.label }}</strong>
+    <span class="muted small">{{ cls.pricing }}</span></summary>
+  <p class="small">{{ cls.description }}</p>
+  {% if cls.signup_url %}<p class="small">Cadastro/documentação: <a href="{{ cls.signup_url }}" target="_blank" rel="noopener noreferrer">{{ cls.signup_url }}</a></p>{% endif %}
+  <form method="post" action="{{ url_for('admin.connector_create') }}" class="settings-form" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="kind" value="{{ cls.kind }}">
+    <fieldset>
+      <label>Nome <input type="text" name="name" value="{{ cls.label }}" maxlength="120"></label>
+      <label>Intervalo (minutos) <input type="number" name="interval_minutes" value="{{ cls.default_interval }}" min="5" max="10080"></label>
+      {% for f in cls.fields %}<div class="field {{ 'span-all' if f.kind == 'textarea' }}">{{ field_input(f, none, mask) }}</div>{% endfor %}
+    </fieldset>
+    <button class="btn btn-primary btn-sm" type="submit">Adicionar</button>
+  </form>
+</details>
+{% endfor %}
+</div>
+{% endblock %}

@@ -15,7 +15,9 @@
   <label class="grow">Observações <input type="text" name="notes" maxlength="1000"></label>
   <button class="btn btn-primary" type="submit">Cadastrar</button>
 </form>
-<p class="muted small">Apenas endereços .onion v3 são aceitos. A profundidade efetiva é limitada também pelo máximo global definido em Administração › Configurações.</p>
+<p class="muted small">Fóruns com login e plataformas comerciais/abertas de CTI (ransomware.live, OTX, HIBP, Flashpoint...) entram por API em
+{% if current_user.role == 'admin' %}<a href="{{ url_for('admin.connectors_view') }}">Administração › Conectores de CTI</a>{% else %}Administração › Conectores de CTI{% endif %}.
+Apenas endereços .onion v3 são aceitos. A profundidade efetiva é limitada também pelo máximo global definido em Administração › Configurações.</p>
 
 <table class="table">
   <thead><tr><th>Fonte</th><th>Prof.</th><th>Recursão</th><th>Recoleta</th><th>Fila (pend/ok/erro)</th><th>Último agendamento</th><th></th></tr></thead>

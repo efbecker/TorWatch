@@ -312,3 +312,15 @@ a.stat::after { content: "›"; position: absolute; right: .9rem; top: 50%; tran
   color: var(--muted); font-size: 1.3rem; opacity: 0; transition: opacity .2s, right .2s; }
 a.stat:hover::after, a.stat:focus-visible::after { opacity: 1; right: .7rem; }
 a.stat:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+
+/* Conectores */
+.connector-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; list-style: none; }
+.connector-head::-webkit-details-marker { display: none; }
+.connector-head::before { content: "▸"; color: var(--muted); }
+details[open] > .connector-head::before { content: "▾"; }
+.connector .settings-form fieldset, .connector-catalog .settings-form fieldset { margin-top: .6rem; }
+.field { display: flex; flex-direction: column; gap: .25rem; }
+.field-help { font-size: .75rem; }
+textarea { width: 100%; resize: vertical; }
+.origin-badge { font-size: .7rem; padding: .05rem .45rem; border-radius: 5px; background: rgba(167, 139, 250, .15);
+  color: #c4b5fd; border: 1px solid rgba(167, 139, 250, .35); vertical-align: middle; margin-left: .3rem; }

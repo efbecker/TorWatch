@@ -13,8 +13,9 @@ def dashboard_stats():
     return db.query_one(
         """SELECT
              (SELECT count(*) FROM pages)                                   AS pages,
-             (SELECT count(*) FROM domains)                                 AS domains,
-             (SELECT count(*) FROM domains WHERE last_ok_at IS NOT NULL)    AS domains_online,
+             (SELECT count(*) FROM domains WHERE kind = 'onion')             AS domains,
+             (SELECT count(*) FROM domains WHERE kind = 'onion' AND last_ok_at IS NOT NULL) AS domains_online,
+             (SELECT count(*) FROM pages WHERE origin <> 'tor')            AS api_items,
              (SELECT count(*) FROM page_ips)                                AS ips,
              (SELECT count(*) FROM crawl_queue WHERE status = 'pending')    AS queue_pending,
              (SELECT count(*) FROM crawl_queue WHERE status = 'error')      AS queue_error,
@@ -114,7 +115,7 @@ def domains():
     collected = request.args.get("coletados") == "1"
     rows = db.query(
         """SELECT d.*, (SELECT count(*) FROM pages p WHERE p.domain_id = d.id) AS pages
-           FROM domains d WHERE (%s = '' OR d.host LIKE %s)
+           FROM domains d WHERE d.kind = 'onion' AND (%s = '' OR d.host LIKE %s)
              AND (NOT %s OR d.last_ok_at IS NOT NULL)
            ORDER BY d.last_seen_at DESC LIMIT 300""",
         (q, f"%{q}%", collected),

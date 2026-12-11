@@ -21,7 +21,8 @@
   </p>
   {% for r in result.results %}
   <article class="result">
-    <h3><a href="{{ url_for('main.page_view', page_id=r.id) }}">{{ r.title or '(sem título)' }}</a></h3>
+    <h3><a href="{{ url_for('main.page_view', page_id=r.id) }}">{{ r.title or '(sem título)' }}</a>
+      {% if r.origin and r.origin != 'tor' %}<span class="origin-badge">{{ r.origin|origin_label }}</span>{% endif %}</h3>
     <div class="mono small muted">{{ r.url }} · {{ r.last_crawled_at|dt }}</div>
     {% if r.matched_ips %}<div class="chips">{% for ip in r.matched_ips %}<span class="chip mono">{{ ip }}</span>{% endfor %}</div>{% endif %}
     <p class="snippet">{{ r.snippet|highlight }}</p>

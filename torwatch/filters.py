@@ -10,6 +10,10 @@ QUEUE_LABELS = {"pending": "Pendente", "in_progress": "Coletando", "done": "Conc
                 "error": "Erro", "skipped": "Ignorado"}
 
 
+ORIGIN_LABELS = {"tor": "Tor", "ransomware_live": "ransomware.live", "otx": "OTX",
+                 "hudsonrock": "Hudson Rock", "hibp": "HIBP", "generic_json": "API"}
+
+
 def fmt_dt(value, fmt="%d/%m/%Y %H:%M"):
     if not value:
         return "—"
@@ -58,4 +62,5 @@ def register_filters(app):
         status_label=lambda v: STATUS_LABELS.get(v, v),
         kind_label=lambda v: KIND_LABELS.get(v, v),
         queue_label=lambda v: QUEUE_LABELS.get(v, v),
+        origin_label=lambda v: ORIGIN_LABELS.get(v, v),
     )

@@ -2,7 +2,7 @@
 {% block title %}{{ page.title or 'Página' }}{% endblock %}
 {% block content %}
 <a href="{{ url_for('main.search') }}" class="small back-link" data-back>‹ voltar</a>
-<h1 class="break">{{ page.title or '(sem título)' }}</h1>
+<h1 class="break">{{ page.title or '(sem título)' }}{% if page.origin != 'tor' %} <span class="origin-badge">via {{ page.origin|origin_label }}</span>{% endif %}</h1>
 <p class="mono break">{{ page.url }} <button class="btn btn-sm btn-ghost" data-copy="{{ page.url }}">copiar</button></p>
 <p class="small warn-text">Os links abaixo são exibidos apenas como texto, propositalmente não clicáveis.</p>
 
@@ -10,7 +10,8 @@
   <section class="card">
     <h2>Metadados da coleta</h2>
     <dl class="kv">
-      <dt>Domínio</dt><dd class="mono break">{{ page.host }}</dd>
+      <dt>{{ 'Domínio' if page.origin == 'tor' else 'Origem' }}</dt><dd class="mono break">{{ page.host }}</dd>
+      {% if page.published_at %}<dt>Publicado</dt><dd>{{ page.published_at|dt }}</dd>{% endif %}
       <dt>Fonte</dt><dd>{{ page.source_name or page.source_url or '—' }}</dd>
       <dt>Profundidade</dt><dd>{{ page.depth }}</dd>
       <dt>HTTP</dt><dd>{{ page.http_status }} · {{ page.content_type }}</dd>

@@ -92,6 +92,22 @@ Instalação a partir de um clone local: `sudo ./install.sh` (mesmas opções).
 
 ---
 
+## Conectores de CTI (APIs)
+
+Em **Administração › Conectores de CTI** é possível cadastrar fontes externas. Os itens
+coletados entram no mesmo índice de busca (com selo de origem) e passam pela watchlist e pelos alertas/webhooks.
+O crawler executa os conectores conforme o intervalo configurado, e também há o botão "Executar agora".
+
+| Conector | Conta | Observação |
+|---|---|---|
+| ransomware.live | não precisa | vítimas recentes de ransomware; filtros por país e termos |
+| Hudson Rock (OSINT) | não precisa | infostealers por domínio |
+| AlienVault OTX | gratuita | chave em otx.alienvault.com › Settings › OTX Key |
+| Have I Been Pwned | paga | chave em haveibeenpwned.com/API/Key; o domínio precisa ser verificado |
+| API JSON genérica | depende | para Flashpoint, Recorded Future, KELA, Cyble etc. (contrato comercial) |
+
+As chaves ficam no banco e nunca são reexibidas na interface.
+
 ## Estrutura
 
 ```

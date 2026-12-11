@@ -35,7 +35,7 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
 
     if kind == "empty":
         sql = f"""
-            SELECT p.id, p.url, p.title, d.host, p.last_crawled_at,
+            SELECT p.id, p.url, p.title, d.host, p.origin, p.last_crawled_at,
                    left(p.content, 8000) AS body, d.boilerplate, NULL::inet[] AS matched_ips,
                    count(*) OVER () AS total
             FROM pages p JOIN domains d ON d.id = p.domain_id
@@ -45,7 +45,7 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
         rows = db.query(sql, (*params, PAGE_SIZE, offset))
     elif kind == "cidr":
         sql = f"""
-            SELECT p.id, p.url, p.title, d.host, p.last_crawled_at,
+            SELECT p.id, p.url, p.title, d.host, p.origin, p.last_crawled_at,
                    left(p.content, 8000) AS body, d.boilerplate, m.ips AS matched_ips,
                    count(*) OVER () AS total
             FROM (
@@ -61,7 +61,7 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
     else:
         sql = f"""
             WITH q AS (SELECT websearch_to_tsquery('simple', %s) AS tsq)
-            SELECT p.id, p.url, p.title, d.host, p.last_crawled_at,
+            SELECT p.id, p.url, p.title, d.host, p.origin, p.last_crawled_at,
                    ts_headline('simple', left(p.content, 200000), q.tsq,
                        'StartSel=' || chr(1) || ', StopSel=' || chr(2) ||
                        ', MaxFragments=3, MaxWords=35, MinWords=12, FragmentDelimiter=" … "')

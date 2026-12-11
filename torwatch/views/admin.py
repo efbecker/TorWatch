@@ -187,3 +187,114 @@ def audit_view():
     return render_template("admin/audit.html", rows=rows, actions=actions, action=action,
                            username=username, page=page, pages=max(1, -(-total // per_page)),
                            total=total)
+
+
+# ---------------------------------------------------------------------------
+# Conectores de CTI por API
+# ---------------------------------------------------------------------------
+SECRET_MASK = "••••••••"
+
+
+def _connector_config(cls, old=None):
+    old = old or {}
+    cfg = {}
+    for f in cls.fields:
+        if f.kind == "bool":
+            cfg[f.name] = request.form.get(f.name) == "1"
+            continue
+        raw = (request.form.get(f.name) or "").strip()
+        if f.kind == "secret" and (raw == "" or raw == SECRET_MASK):
+            cfg[f.name] = old.get(f.name, "")  # mantém a chave atual
+            continue
+        if f.kind == "number" and raw:
+            try:
+                raw = int(raw)
+            except ValueError:
+                raise ValueError(f"{f.label}: número inválido")
+        cfg[f.name] = raw[:5000] if isinstance(raw, str) else raw
+    return cfg
+
+
+@bp.route("/conectores")
+def connectors_view():
+    from .. import connectors as cmod
+    rows = db.query(
+        """SELECT c.*, (SELECT count(*) FROM pages p WHERE p.connector_id = c.id) AS pages
+           FROM connectors c ORDER BY c.created_at""")
+    return render_template("admin/connectors.html", rows=rows, catalog=cmod.catalog(),
+                           classes={c.kind: c for c in cmod.catalog()}, mask=SECRET_MASK)
+
+
+@bp.route("/conectores/novo", methods=["POST"])
+def connector_create():
+    from .. import connectors as cmod
+    cls = cmod.get_class(request.form.get("kind", ""))
+    if not cls:
+        abort(400)
+    try:
+        cfg = _connector_config(cls)
+        interval = max(5, min(10080, int(request.form.get("interval_minutes") or cls.default_interval)))
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin.connectors_view"))
+    missing = [f.label for f in cls.fields if f.required and not cfg.get(f.name)]
+    if missing:
+        flash("Preencha: " + ", ".join(missing), "error")
+        return redirect(url_for("admin.connectors_view"))
+    from psycopg.types.json import Jsonb
+    name = (request.form.get("name") or cls.label).strip()[:120]
+    db.execute(
+        """INSERT INTO connectors (kind, name, config, interval_minutes, run_now)
+           VALUES (%s, %s, %s, %s, TRUE)""",
+        (cls.kind, name, Jsonb(cfg), interval),
+    )
+    audit.log("connector_create", user=g.user, ip=client_ip(), kind=cls.kind, name=name)
+    flash(f"Conector \"{name}\" criado. A primeira coleta roda em até 1 minuto.", "success")
+    return redirect(url_for("admin.connectors_view"))
+
+
+@bp.route("/conectores/<int:cid>/editar", methods=["POST"])
+def connector_update(cid):
+    from psycopg.types.json import Jsonb
+    from .. import connectors as cmod
+    row = db.query_one("SELECT * FROM connectors WHERE id = %s", (cid,))
+    if not row:
+        abort(404)
+    cls = cmod.get_class(row["kind"])
+    try:
+        cfg = _connector_config(cls, row["config"])
+        interval = max(5, min(10080, int(request.form.get("interval_minutes") or row["interval_minutes"])))
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin.connectors_view"))
+    enabled = request.form.get("enabled") == "1"
+    name = (request.form.get("name") or row["name"]).strip()[:120]
+    db.execute(
+        """UPDATE connectors SET name = %s, config = %s, interval_minutes = %s, enabled = %s,
+                  updated_at = now() WHERE id = %s""",
+        (name, Jsonb(cfg), interval, enabled, cid),
+    )
+    audit.log("connector_update", user=g.user, ip=client_ip(), connector_id=cid, kind=row["kind"],
+              enabled=enabled)
+    flash(f"Conector \"{name}\" atualizado.", "success")
+    return redirect(url_for("admin.connectors_view"))
+
+
+@bp.route("/conectores/<int:cid>/executar", methods=["POST"])
+def connector_run(cid):
+    row = db.query_one("UPDATE connectors SET run_now = TRUE WHERE id = %s RETURNING name", (cid,))
+    if not row:
+        abort(404)
+    audit.log("connector_run_now", user=g.user, ip=client_ip(), connector_id=cid)
+    flash(f"\"{row['name']}\" vai rodar no próximo ciclo do worker (até 1 minuto).", "success")
+    return redirect(url_for("admin.connectors_view"))
+
+
+@bp.route("/conectores/<int:cid>/excluir", methods=["POST"])
+def connector_delete(cid):
+    row = db.query_one("DELETE FROM connectors WHERE id = %s RETURNING name, kind", (cid,))
+    if not row:
+        abort(404)
+    audit.log("connector_delete", user=g.user, ip=client_ip(), connector_id=cid, kind=row["kind"])
+    flash(f"Conector \"{row['name']}\" removido (os itens já indexados permanecem).", "success")
+    return redirect(url_for("admin.connectors_view"))

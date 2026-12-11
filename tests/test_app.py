@@ -32,7 +32,7 @@ def clean_db():
     with db.connection() as conn:
         conn.execute(sql)
         conn.execute("""TRUNCATE users, sessions, login_attempts, audit_log, sources, domains,
-                        crawl_queue, pages, watchlist_rules, alerts, crawler_heartbeat
+                        crawl_queue, pages, watchlist_rules, alerts, crawler_heartbeat, connectors
                         RESTART IDENTITY CASCADE""")
     db.execute("INSERT INTO users (username, password_hash, role) VALUES ('admin', %s, 'admin')",
                (security.hash_password(PASSWORD),))
@@ -283,3 +283,54 @@ def test_dashboard_cards_are_links(app):
     for h in hrefs:
         assert c.get(h.replace("&amp;", "&")).status_code == 200, h
     assert "/pesquisa?q=" in html and "/ips" in html and "status=new" in html
+
+
+def test_connectors_ingest_and_alert(app):
+    from torwatch import connectors
+    from torwatch.connectors import builtin  # noqa: F401
+    c = app.test_client()
+    _login(c)
+    token = _csrf(c)
+    c.post("/watchlist/nova", data={"csrf_token": token, "kind": "keyword", "value": "Acme Hosting",
+                                    "severity": "high"})
+    c.post("/watchlist/nova", data={"csrf_token": token, "kind": "cidr", "value": "200.10.20.0/22",
+                                    "severity": "critical"})
+    assert c.get("/admin/conectores").status_code == 200
+    r = c.post("/admin/conectores/novo", data={"csrf_token": token, "kind": "ransomware_live",
+                                               "name": "RL", "interval_minutes": "60", "countries": "BR"})
+    assert r.status_code == 302
+    r = c.post("/admin/conectores/novo", data={"csrf_token": token, "kind": "otx", "name": "OTX",
+                                               "interval_minutes": "60", "api_key": "k123"})
+    assert db.scalar("SELECT count(*) FROM connectors") == 2
+    # sem chave: rejeitado
+    c.post("/admin/conectores/novo", data={"csrf_token": token, "kind": "hibp", "domains": "x.com"})
+    assert db.scalar("SELECT count(*) FROM connectors") == 2
+
+    def fake_get_json(self, session, url, **kw):
+        if "recentvictims" in url:
+            return [{"victim": "Acme Hosting Ltda", "group": "lockbit3", "country": "BR",
+                     "attackdate": "2026-12-01 10:00:00", "website": "acme.com.br",
+                     "description": "Dados de clientes publicados"},
+                    {"victim": "Outra", "group": "akira", "country": "US"}]
+        if "pulses/subscribed" in url:
+            assert session.headers["X-OTX-API-KEY"] == "k123"
+            return {"results": [{"id": "abc", "name": "Botnet C2", "modified": "2026-12-10T00:00:00",
+                                 "indicators": [{"type": "IPv4", "indicator": "200.10.21.99"}]}],
+                    "next": None}
+        raise AssertionError(url)
+
+    connectors.Connector.get_json = fake_get_json
+    connectors.run_due()
+    rows = {r["kind"]: r for r in db.query("SELECT * FROM connectors")}
+    assert rows["ransomware_live"]["last_status"] == "ok", rows["ransomware_live"]["last_message"]
+    assert rows["otx"]["last_status"] == "ok", rows["otx"]["last_message"]
+    assert rows["otx"]["state"]["modified_since"].startswith("2026-12-10")
+    assert db.scalar("SELECT count(*) FROM pages WHERE origin = 'ransomware_live'") == 1  # filtro BR
+    kinds = {r["kind"] for r in db.query(
+        "SELECT r.kind FROM alerts a JOIN watchlist_rules r ON r.id = a.rule_id")}
+    assert kinds == {"keyword", "cidr"}
+    # domínios virtuais não contam como .onion
+    html = c.get("/").text
+    assert re.search(r'data-stat="domains">0<', html)
+    r = c.get("/pesquisa", query_string={"q": "lockbit3"})
+    assert "Acme Hosting" in r.text and "origin-badge" in r.text

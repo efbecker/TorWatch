@@ -14,7 +14,8 @@ import signal
 import socket
 import time
 
-from .. import boilerplate, db, settings, tor_control
+from .. import boilerplate, db, ingest, settings, tor_control
+from .. import connectors
 from .. import watchlist as wl
 from . import fetcher, parser
 from .urls import onion_host
@@ -99,7 +100,7 @@ class Worker:
         """Calcula o boilerplate de domínios coletados antes desta versão."""
         with db.connection() as conn:
             for row in conn.execute(
-                """SELECT d.id FROM domains d WHERE d.boilerplate_at IS NULL
+                """SELECT d.id FROM domains d WHERE d.boilerplate_at IS NULL AND d.kind = 'onion'
                    AND EXISTS (SELECT 1 FROM pages p WHERE p.domain_id = d.id) LIMIT 20"""
             ).fetchall():
                 boilerplate.update_domain(conn, row["id"])
@@ -182,57 +183,14 @@ class Worker:
         )
 
     def _store(self, item, src, res, data):
-        host = item["host"]
         with db.connection() as conn:
-            domain_id = conn.execute(
-                """INSERT INTO domains (host, last_ok_at) VALUES (%s, now())
-                   ON CONFLICT (host) DO UPDATE SET last_seen_at = now(), last_ok_at = now()
-                   RETURNING id""",
-                (host,),
-            ).fetchone()["id"]
-
-            page = conn.execute(
-                """INSERT INTO pages (url, domain_id, source_id, depth, http_status, content_type,
-                                      size_bytes, content_sha256, title, content)
-                   VALUES (%(url)s, %(domain_id)s, %(source_id)s, %(depth)s, %(status)s, %(ctype)s,
-                           %(size)s, %(sha)s, %(title)s, %(content)s)
-                   ON CONFLICT (url) DO UPDATE SET
-                       http_status = EXCLUDED.http_status, content_type = EXCLUDED.content_type,
-                       size_bytes = EXCLUDED.size_bytes, title = EXCLUDED.title,
-                       content = EXCLUDED.content, last_crawled_at = now(),
-                       source_id = COALESCE(EXCLUDED.source_id, pages.source_id),
-                       depth = LEAST(EXCLUDED.depth, pages.depth),
-                       last_changed_at = CASE WHEN pages.content_sha256 <> EXCLUDED.content_sha256
-                                              THEN now() ELSE pages.last_changed_at END,
-                       content_sha256 = EXCLUDED.content_sha256
-                   RETURNING id""",
-                {"url": item["url"], "domain_id": domain_id, "source_id": item["source_id"],
-                 "depth": item["depth"], "status": res["status"], "ctype": res["content_type"],
-                 "size": res["size"], "sha": res["sha256"], "title": data["title"],
-                 "content": data["text"]},
-            ).fetchone()
-            page_id = page["id"]
-
-            conn.execute("DELETE FROM page_ips WHERE page_id = %s", (page_id,))
-            conn.execute("DELETE FROM page_indicators WHERE page_id = %s", (page_id,))
-            conn.execute("DELETE FROM page_links WHERE page_id = %s", (page_id,))
-            with conn.cursor() as cur:
-                if data["ips"]:
-                    cur.executemany("INSERT INTO page_ips (page_id, ip) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                                    [(page_id, ip) for ip in data["ips"]])
-                if data["indicators"]:
-                    cur.executemany(
-                        "INSERT INTO page_indicators (page_id, kind, value) VALUES (%s, %s, %s) "
-                        "ON CONFLICT DO NOTHING",
-                        [(page_id, k, v) for k, v in data["indicators"]])
-                if data["links"]:
-                    cur.executemany("INSERT INTO page_links (page_id, target_url) VALUES (%s, %s) "
-                                    "ON CONFLICT DO NOTHING",
-                                    [(page_id, link) for link in data["links"]])
-
+            _page_id, _domain_id, alerts = ingest.store_page(
+                conn, host=item["host"], url=item["url"], title=data["title"], text=data["text"],
+                ips=data["ips"], indicators=data["indicators"], links=data["links"],
+                source_id=item["source_id"], depth=item["depth"], http_status=res["status"],
+                content_type=res["content_type"], size=res["size"], sha256=res["sha256"])
             self._enqueue_links(conn, item, src, data["links"])
-            boilerplate.update_domain(conn, domain_id)
-            return wl.match_page(conn, page_id, data["title"], data["text"])
+            return alerts
 
     def _enqueue_links(self, conn, item, src, links):
         if not links:
@@ -281,6 +239,8 @@ class Worker:
                     self.reload_settings()
                     self.release_stale()
                     self.backfill_boilerplate()
+                    self.heartbeat("connectors")
+                    connectors.run_due()
                     if self.cfg["crawler_enabled"]:
                         self.schedule_sources()
                     last_maintenance = time.monotonic()

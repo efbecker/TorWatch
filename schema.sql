@@ -122,6 +122,8 @@ CREATE TABLE IF NOT EXISTS domains (
 -- Linhas que se repetem entre as páginas do domínio (menu, rodapé...)
 ALTER TABLE domains ADD COLUMN IF NOT EXISTS boilerplate TEXT[] NOT NULL DEFAULT '{}';
 ALTER TABLE domains ADD COLUMN IF NOT EXISTS boilerplate_at TIMESTAMPTZ;
+-- onion = descoberto pelo crawler; api = origem virtual de um conector (ransomware.live, OTX...)
+ALTER TABLE domains ADD COLUMN IF NOT EXISTS kind VARCHAR(8) NOT NULL DEFAULT 'onion';
 
 CREATE TABLE IF NOT EXISTS crawl_queue (
     id            BIGSERIAL PRIMARY KEY,
@@ -191,6 +193,33 @@ CREATE TABLE IF NOT EXISTS page_links (
     target_url  TEXT   NOT NULL,
     PRIMARY KEY (page_id, target_url)
 );
+
+-- ---------------------------------------------------------------------
+-- Conectores de fontes de CTI por API (ransomware.live, OTX, HIBP...)
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS connectors (
+    id               BIGSERIAL PRIMARY KEY,
+    kind             VARCHAR(32)  NOT NULL,
+    name             VARCHAR(120) NOT NULL DEFAULT '',
+    enabled          BOOLEAN      NOT NULL DEFAULT TRUE,
+    config           JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    interval_minutes INTEGER      NOT NULL DEFAULT 60 CHECK (interval_minutes >= 5),
+    state            JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    last_run_at      TIMESTAMPTZ,
+    last_ok_at       TIMESTAMPTZ,
+    last_status      VARCHAR(16)  NOT NULL DEFAULT 'never',
+    last_message     TEXT         NOT NULL DEFAULT '',
+    items_last_run   INTEGER      NOT NULL DEFAULT 0,
+    items_total      BIGINT       NOT NULL DEFAULT 0,
+    run_now          BOOLEAN      NOT NULL DEFAULT FALSE,
+    created_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS origin VARCHAR(32) NOT NULL DEFAULT 'tor';
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS connector_id BIGINT REFERENCES connectors(id) ON DELETE SET NULL;
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS published_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS pages_origin_idx ON pages (origin, last_crawled_at DESC);
 
 -- ---------------------------------------------------------------------
 -- Watchlist e alertas
