@@ -2,7 +2,11 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   {% if csrf_token %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
@@ -16,6 +20,11 @@
   <a class="brand" href="{{ url_for('main.dashboard') }}">
     <span class="brand-mark" aria-hidden="true"></span>TorWatch
   </a>
+  <span class="tor-pill" id="tor-pill" data-state="unknown" title="Status do Tor"><i></i><span>Tor</span></span>
+  <button class="nav-toggle" type="button" data-nav-toggle aria-controls="nav-wrap" aria-expanded="false" aria-label="Abrir menu">
+    <span></span><span></span><span></span>
+  </button>
+  <div class="nav-wrap" id="nav-wrap">
   <nav class="nav">
     {% set ep = request.endpoint or '' %}
     <a href="{{ url_for('main.dashboard') }}" class="{{ 'active' if ep == 'main.dashboard' }}">Dashboard</a>
@@ -29,13 +38,13 @@
     {% endif %}
   </nav>
   <div class="user-box">
-    <span class="tor-pill" id="tor-pill" data-state="unknown" title="Status do Tor"><i></i><span>Tor</span></span>
     <a href="{{ url_for('auth.change_password') }}" class="user-name" title="Trocar senha">
       {{ current_user.username }} <small>{{ 'admin' if current_user.role == 'admin' else 'analista' }}</small></a>
     <form method="post" action="{{ url_for('auth.logout') }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button class="btn btn-ghost btn-sm" type="submit">Sair</button>
     </form>
+  </div>
   </div>
 </header>
 {% endif %}

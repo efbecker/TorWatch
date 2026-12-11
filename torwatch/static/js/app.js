@@ -7,6 +7,26 @@
   function $(id) { return document.getElementById(id); }
   function text(id, value) { var el = $(id); if (el) el.textContent = value; }
 
+  // Menu recolhível (celular/tablet)
+  document.addEventListener("click", function (ev) {
+    var tg = ev.target.closest("[data-nav-toggle]");
+    if (!tg) return;
+    var wrap = $("nav-wrap");
+    var open = !wrap.classList.contains("open");
+    wrap.classList.toggle("open", open);
+    tg.classList.toggle("open", open);
+    tg.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+
+  // Tabelas largas rolam horizontalmente dentro de um contêiner
+  Array.prototype.forEach.call(document.querySelectorAll("table.table"), function (t) {
+    if (t.parentNode.classList.contains("table-wrap")) return;
+    var w = document.createElement("div");
+    w.className = "table-wrap";
+    t.parentNode.insertBefore(w, t);
+    w.appendChild(t);
+  });
+
   // Confirmação em formulários/botões marcados com data-confirm
   document.addEventListener("submit", function (ev) {
     var msg = ev.target.getAttribute("data-confirm");
