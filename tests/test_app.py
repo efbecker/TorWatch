@@ -416,3 +416,24 @@ def test_accent_insensitive_search_and_watchlist(app):
     for q in ("armazem", "Armazém", "armazemdc", "armazem datacenter", '"armazém datacenter"'):
         assert search.search(q)["total"] == 1, q
     assert search.search("-armazem lista")["total"] == 0
+
+
+def test_rescan_job_progress_and_substring_fallback(app):
+    from torwatch import ingest, rescan, search
+    with db.connection() as conn:
+        for i in range(3):
+            ingest.store_page(conn, host=f"{ONION}.onion", url=f"{SEED}h{i}", title=f"p{i}",
+                              text="Contrate um HACKER hoje" if i else "nada aqui xyzhackerabc")
+    db.execute("INSERT INTO watchlist_rules (kind, value, severity) VALUES ('keyword', 'hacker', 'low')")
+    c = app.test_client()
+    _login(c)
+    assert c.get("/api/watchlist/rescan").get_json() == {"running": False}
+    state = {"running": True, "total": 3, "done": 0, "alerts": 0, "error": None}
+    rescan._save(state)
+    assert rescan.start() is False  # já tem um rodando
+    rescan.run(state)
+    d = c.get("/api/watchlist/rescan").get_json()
+    assert d["running"] is False and d["done"] == 3 and d["alerts"] == 2
+    assert search.search("hacker")["total"] == 2
+    r = search.search("zhacker")  # só existe dentro de outra palavra
+    assert r["total"] == 1 and r["fallback"] is True

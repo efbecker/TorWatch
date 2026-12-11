@@ -332,3 +332,6 @@ textarea { width: 100%; resize: vertical; }
 .recent-meta .trunc { flex: 1 1 auto; min-width: 0; max-width: none; }
 .recent-meta .nowrap { flex: 0 0 auto; white-space: nowrap; }
 .grid-bottom { align-items: stretch; }
+
+/* Reaplicar no acervo: progresso */
+.rescan-head { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; align-items: baseline; }

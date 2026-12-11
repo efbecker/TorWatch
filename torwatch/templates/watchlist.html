@@ -8,6 +8,12 @@
     <button class="btn btn-sm" type="submit">Reaplicar no acervo</button>
   </form>
 </div>
+<div class="card rescan-card" id="rescan" hidden>
+  <div class="rescan-head"><strong id="rescan-title">Reprocessando o acervo…</strong>
+    <span class="small muted" id="rescan-count"></span></div>
+  <div class="progress"><div class="progress-bar" id="rescan-bar"></div></div>
+  <div class="small muted" id="rescan-note"></div>
+</div>
 <form class="card form-row" method="post" action="{{ url_for('watch.rule_create') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <label>Tipo

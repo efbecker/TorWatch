@@ -72,14 +72,12 @@ def rule_delete(rule_id):
 
 @bp.route("/watchlist/reaplicar", methods=["POST"])
 def rule_rescan():
-    """Varre todas as páginas já indexadas contra a watchlist atual."""
-    pages = db.query("SELECT id, title, content FROM pages ORDER BY id")
-    total = 0
-    with db.connection() as conn:
-        for p in pages:
-            total += len(wl.match_page(conn, p["id"], p["title"], p["content"]))
-    audit.log("watchlist_rescan", user=g.user, ip=client_ip(), pages=len(pages), new_alerts=total)
-    flash(f"Acervo reprocessado: {len(pages)} páginas, {total} alerta(s) novo(s).", "success")
+    """Varre todas as páginas já indexadas contra a watchlist atual (em segundo plano)."""
+    from .. import rescan
+    if rescan.start(user=g.user, ip=client_ip()):
+        flash("Reprocessamento do acervo iniciado. Acompanhe o progresso abaixo.", "success")
+    else:
+        flash("Já existe um reprocessamento em andamento.", "warning")
     return redirect(url_for("watch.rules"))
 
 

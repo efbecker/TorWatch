@@ -206,4 +206,37 @@
     setInterval(pollStats, 30000);
     if ($("tor-exit-ip")) { loadDetails(false); setInterval(function () { loadDetails(false); }, 300000); }
   }
+
+  // Barra de progresso do "Reaplicar no acervo" (watchlist)
+  (function () {
+    var box = $("rescan");
+    if (!box) return;
+    var sawRunning = false;
+    function poll() {
+      fetch("/api/watchlist/rescan", { credentials: "same-origin", headers: { Accept: "application/json" } })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d || (!d.running && !d.finished_at)) { box.hidden = true; return; }
+          var recent = d.finished_at && (Date.now() / 1000 - d.finished_at) < 120;
+          if (!d.running && !recent && !sawRunning) { box.hidden = true; return; }
+          box.hidden = false;
+          var total = d.total || 0, done = d.done || 0;
+          var pct = total ? Math.min(100, Math.round(done * 100 / total)) : (d.running ? 0 : 100);
+          $("rescan-bar").style.width = pct + "%";
+          text("rescan-count", done.toLocaleString("pt-BR") + " / " + total.toLocaleString("pt-BR") + " páginas · " + pct + "%");
+          if (d.running) {
+            sawRunning = true;
+            text("rescan-title", "Reprocessando o acervo…");
+            text("rescan-note", (d.alerts || 0) + " alerta(s) novo(s) até agora.");
+            setTimeout(poll, 1500);
+          } else {
+            text("rescan-title", d.error ? "Reprocessamento interrompido" : "Reprocessamento concluído");
+            text("rescan-note", d.error || ((d.alerts || 0) + " alerta(s) novo(s) em " + done.toLocaleString("pt-BR") + " páginas."));
+            if (sawRunning) setTimeout(function () { window.location.reload(); }, 1500);
+          }
+        })
+        .catch(function () { setTimeout(poll, 5000); });
+    }
+    poll();
+  })();
 })();

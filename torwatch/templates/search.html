@@ -18,7 +18,11 @@
     {% if result.kind == 'cidr' %}Busca por IP/sub-rede <span class="mono">{{ result.network }}</span>:
     {% elif result.kind == 'text' %}Busca textual:{% else %}Páginas mais recentes:{% endif %}
     <strong>{{ result.total }}</strong> resultado(s)
+    {% if domain or date_from or date_to %}<span class="small muted"> · filtros ativos:
+      {% if domain %}domínio "{{ domain }}"{% endif %}{% if date_from %} de {{ date_from }}{% endif %}{% if date_to %} até {{ date_to }}{% endif %}
+      (<a href="{{ url_for('main.search', q=q) }}">limpar</a>)</span>{% endif %}
   </p>
+  {% if result.fallback %}<p class="small muted">A palavra não apareceu como termo isolado; mostrando páginas que contêm o trecho "{{ q }}" dentro de outras palavras ou URLs.</p>{% endif %}
   {% for r in result.results %}
   <article class="result">
     <h3><a href="{{ url_for('main.page_view', page_id=r.id) }}">{{ r.title or '(sem título)' }}</a>

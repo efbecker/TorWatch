@@ -59,3 +59,9 @@ def stats():
                   "pages_failed": w["pages_failed"],
                   "updated_at": w["updated_at"].isoformat()} for w in workers],
     )
+
+
+@bp.route("/watchlist/rescan")
+def watchlist_rescan_status():
+    from .. import rescan
+    return jsonify(rescan.status())

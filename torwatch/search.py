@@ -34,8 +34,34 @@ def text_query(q: str):
     return "websearch_to_tsquery", q
 
 
+def _substring_search(q: str, extra: str, params: list):
+    """Plano B quando o índice não acha nada: procura o trecho literal (sem acento) dentro
+    das palavras, ex.: parte de uma URL ou de um nome colado. Limitado e com timeout."""
+    needle = q.strip().strip('"').strip()
+    if len(needle) < 3:
+        return []
+    like = "%" + needle.replace("\\", "").replace("%", "").replace("_", "\\_") + "%"
+    with db.connection() as conn:
+        conn.execute("SET LOCAL statement_timeout = '15s'")
+        try:
+            return conn.execute(f"""
+                SELECT p.id, p.url, p.title, d.host, p.origin, p.last_crawled_at,
+                       NULL::text AS snippet, NULL::inet[] AS matched_ips,
+                       left(p.content, 8000) AS body, d.boilerplate,
+                       count(*) OVER () AS total
+                FROM pages p JOIN domains d ON d.id = p.domain_id
+                WHERE (unaccent(p.title) ILIKE unaccent(%s) OR p.url ILIKE %s
+                       OR unaccent(left(p.content, 200000)) ILIKE unaccent(%s)) {extra}
+                ORDER BY p.last_crawled_at DESC
+                LIMIT %s""", (like, like, like, *params, PAGE_SIZE)).fetchall()
+        except Exception:  # timeout: melhor sem resultado do que erro na tela
+            conn.rollback()
+            return []
+
+
 def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None):
     kind, value = classify(q)
+    fallback = False
     offset = (max(page, 1) - 1) * PAGE_SIZE
     filters, params = [], []
     if domain:
@@ -92,6 +118,9 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
             ORDER BY rank DESC, p.last_crawled_at DESC
             LIMIT %s OFFSET %s"""
         rows = db.query(sql, (term, *params, PAGE_SIZE, offset))
+        if not rows and page == 1:
+            rows = _substring_search(value, extra, params)
+            fallback = bool(rows)
 
     for r in rows:
         body, bp = r.pop("body", ""), r.pop("boilerplate", [])
@@ -103,6 +132,7 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
         "kind": kind,
         "query": q,
         "network": str(value) if kind == "cidr" else None,
+        "fallback": fallback,
         "results": rows,
         "total": total,
         "page": page,
