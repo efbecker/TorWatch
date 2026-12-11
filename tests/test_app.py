@@ -385,3 +385,17 @@ def test_connectors_ingest_and_alert(app):
     assert re.search(r'data-stat="domains">0<', html)
     r = c.get("/pesquisa", query_string={"q": "lockbit3"})
     assert "Acme Hosting" in r.text and "origin-badge" in r.text
+
+
+def test_parallel_workers_do_not_share_host(app):
+    for i, host in enumerate((ONION, ONION, ONION2)):
+        db.execute("INSERT INTO crawl_queue (url, host, depth) VALUES (%s, %s, 0)",
+                   (f"http://{host}.onion/{i}", f"{host}.onion"))
+    w1, w2 = worker.Worker(0), worker.Worker(1)
+    a, b = w1.claim(), w2.claim()
+    assert {a["host"], b["host"]} == {f"{ONION}.onion", f"{ONION2}.onion"}
+    assert worker.Worker(2).claim() is None  # o restante é do mesmo host em andamento
+    settings.set_many({"crawler_workers": 50})
+    assert worker.desired_workers() == 8
+    settings.set_many({"crawler_workers": 3})
+    assert worker.desired_workers() == 3

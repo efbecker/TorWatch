@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS settings (
 INSERT INTO settings (key, value) VALUES
     ('crawler_enabled',          'true'),
     ('discover_new_domains',     'true'),
+    ('crawler_workers',          '2'),
     ('max_depth_global',         '3'),
     ('request_delay_min',        '5'),
     ('request_delay_max',        '15'),

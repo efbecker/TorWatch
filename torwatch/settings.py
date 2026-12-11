@@ -6,6 +6,7 @@ from . import db
 DEFAULTS = {
     "crawler_enabled": True,
     "discover_new_domains": True,
+    "crawler_workers": 2,
     "max_depth_global": 3,
     "request_delay_min": 5,
     "request_delay_max": 15,
@@ -23,6 +24,7 @@ DEFAULTS = {
 # Limites aceitos pelo painel (min, max) para valores inteiros
 INT_BOUNDS = {
     "max_depth_global": (0, 5),
+    "crawler_workers": (1, 8),
     "request_delay_min": (0, 600),
     "request_delay_max": (0, 600),
     "request_timeout": (10, 180),

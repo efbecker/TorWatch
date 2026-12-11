@@ -33,7 +33,9 @@ def _stop(signum, _frame):
 
 
 class Worker:
-    def __init__(self):
+    def __init__(self, index: int = 0):
+        # Só o worker 0 faz a manutenção (agendar seeds, conectores, limpeza)
+        self.index = index
         self.worker_id = f"{socket.gethostname()}:{os.getpid()}"
         self.pages_ok = 0
         self.pages_failed = 0
@@ -124,8 +126,11 @@ class Worker:
             """UPDATE crawl_queue q SET status = 'in_progress', locked_at = now(),
                       attempts = q.attempts + 1
                WHERE q.id = (
-                   SELECT id FROM crawl_queue
-                   WHERE status = 'pending' AND next_run_at <= now()
+                   SELECT id FROM crawl_queue c
+                   WHERE c.status = 'pending' AND c.next_run_at <= now()
+                     -- com vários workers, um mesmo .onion não recebe requisições simultâneas
+                     AND NOT EXISTS (SELECT 1 FROM crawl_queue o
+                                     WHERE o.host = c.host AND o.status = 'in_progress')
                    ORDER BY depth, next_run_at, id
                    FOR UPDATE SKIP LOCKED LIMIT 1)
                RETURNING q.id, q.url, q.host, q.depth, q.source_id, q.attempts"""
@@ -260,7 +265,7 @@ class Worker:
         last_maintenance = 0.0
         while _running:
             try:
-                if time.monotonic() - last_maintenance > 60:
+                if self.index == 0 and time.monotonic() - last_maintenance > 60:
                     self.reload_settings()
                     self.release_stale()
                     self.backfill_boilerplate()
@@ -275,6 +280,8 @@ class Worker:
                     self.heartbeat("paused")
                     self._sleep(15)
                     last_maintenance = 0
+                    if self.index != 0:
+                        self.reload_settings()
                     continue
 
                 item = self.claim()
@@ -301,12 +308,64 @@ class Worker:
             time.sleep(min(1.0, end - time.monotonic()))
 
 
-def main():
+def _child_main(index: int):
+    """Processo de um worker (iniciado pelo supervisor)."""
     logging.basicConfig(level=os.environ.get("TORWATCH_LOG_LEVEL", "INFO"),
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+                        format=f"%(asctime)s %(levelname)s %(name)s[w{index}]: %(message)s")
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
-    Worker().run()
+    Worker(index).run()
+
+
+def desired_workers() -> int:
+    lo, hi = settings.INT_BOUNDS["crawler_workers"]
+    try:
+        return max(lo, min(hi, int(settings.get("crawler_workers"))))
+    except Exception:  # banco fora do ar: mantém 1
+        return 1
+
+
+def main():
+    """Supervisor: mantém N processos worker (Administração › Configurações › Workers).
+
+    A cada 15 s relê a configuração; sobe workers que faltam ou morreram e encerra
+    (SIGTERM, terminando o item atual) os que sobram."""
+    import multiprocessing as mp
+    logging.basicConfig(level=os.environ.get("TORWATCH_LOG_LEVEL", "INFO"),
+                        format="%(asctime)s %(levelname)s %(name)s[sup]: %(message)s")
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    ctx = mp.get_context("spawn")
+    procs = {}
+    while _running:
+        want = desired_workers()
+        for i in range(want):
+            p = procs.get(i)
+            if p is None or not p.is_alive():
+                if p is not None:
+                    log.warning("Worker %d saiu (código %s); reiniciando", i, p.exitcode)
+                p = ctx.Process(target=_child_main, args=(i,), name=f"torwatch-crawler-{i}", daemon=False)
+                p.start()
+                procs[i] = p
+                log.info("Worker %d iniciado (pid %s)", i, p.pid)
+        for i in [k for k in procs if k >= want]:
+            p = procs[i]
+            if p.is_alive():
+                if not getattr(p, "_tw_stopping", False):
+                    log.info("Encerrando worker %d (pid %s)", i, p.pid)
+                    p.terminate()
+                    p._tw_stopping = True
+            else:
+                del procs[i]
+        end = time.monotonic() + 15
+        while _running and time.monotonic() < end:
+            time.sleep(0.5)
+    for p in procs.values():
+        if p.is_alive():
+            p.terminate()
+    for p in procs.values():
+        p.join(timeout=80)
+    log.info("Supervisor encerrado")
 
 
 if __name__ == "__main__":

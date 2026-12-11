@@ -29,7 +29,7 @@ def crawler_status():
     return db.query(
         """SELECT worker_id, state, current_url, pages_ok, pages_failed, started_at, updated_at,
                   (updated_at > now() - interval '3 minutes') AS alive
-           FROM crawler_heartbeat ORDER BY updated_at DESC LIMIT 5"""
+           FROM crawler_heartbeat ORDER BY started_at, worker_id LIMIT 12"""
     )
 
 

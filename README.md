@@ -82,7 +82,8 @@ Instalação a partir de um clone local: `sudo ./install.sh` (mesmas opções).
   Tor (`socks5h`), profundidade 0-5 por fonte, opção *mesmo domínio* ou *descobrir novos .onion*, intervalo com jitter,
   timeout, retentativas com backoff e limite de páginas por domínio. Com a **descoberta automática** (Administração ›
   Configurações, ligada por padrão), cada `.onion` novo encontrado nos links tem a página inicial coletada e os links
-  dele seguem até a profundidade global; o conector ransomware.live também cadastra os blogs `.onion` dos grupos como fontes.
+  dele seguem até a profundidade global. O número de **workers em paralelo** (1-8, padrão 2) também fica em
+  Configurações e vale em até 15 s, sem reiniciar o serviço (um mesmo `.onion` nunca recebe requisições simultâneas); o conector ransomware.live também cadastra os blogs `.onion` dos grupos como fontes.
 - **Parser:** remove `script`/`style`/etc., extrai título e texto, IPv4/IPv6 **públicos**, e-mails, MD5/SHA1/SHA256,
   CVEs e links `.onion`.
 - **Busca:** full-text com `tsvector` + GIN e `websearch_to_tsquery` (`"frase exata"`, `or`, `-excluir`) com destaque;
