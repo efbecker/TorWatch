@@ -399,3 +399,20 @@ def test_parallel_workers_do_not_share_host(app):
     assert worker.desired_workers() == 8
     settings.set_many({"crawler_workers": 3})
     assert worker.desired_workers() == 3
+
+
+def test_accent_insensitive_search_and_watchlist(app):
+    from torwatch import ingest, search
+    c = app.test_client()
+    _login(c)
+    token = _csrf(c)
+    c.post("/watchlist/nova", data={"csrf_token": token, "kind": "keyword", "value": "armazem",
+                                    "severity": "high"})
+    with db.connection() as conn:
+        _pid, _did, alerts = ingest.store_page(
+            conn, host=f"{ONION}.onion", url=SEED + "x", title="Lista de alvos",
+            text="Acesso vendido ao ARMAZÉM Datacenter e ao painel armazemdc.com.br")
+    assert [a["matched"] for a in alerts] == ["ARMAZÉM"]
+    for q in ("armazem", "Armazém", "armazemdc", "armazem datacenter", '"armazém datacenter"'):
+        assert search.search(q)["total"] == 1, q
+    assert search.search("-armazem lista")["total"] == 0

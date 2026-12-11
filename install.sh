@@ -115,6 +115,8 @@ if ! runuser -u postgres -- psql -tAc "SELECT 1 FROM pg_database WHERE datname='
   runuser -u postgres -- createdb -O "$APP_USER" -E UTF8 "$DB_NAME"
 fi
 runuser -u postgres -- psql -q -d "$DB_NAME" -c "REVOKE ALL ON DATABASE ${DB_NAME} FROM PUBLIC;" >/dev/null
+# Busca sem acento (armazem = armazém)
+runuser -u postgres -- psql -q -d "$DB_NAME" -c "CREATE EXTENSION IF NOT EXISTS unaccent;" >/dev/null
 
 # -----------------------------------------------------------------------------
 log "6/9 Gerando ${ENV_FILE}..."

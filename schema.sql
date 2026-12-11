@@ -148,6 +148,20 @@ CREATE INDEX IF NOT EXISTS crawl_queue_host_idx ON crawl_queue (host);
 CREATE INDEX IF NOT EXISTS crawl_queue_source_idx ON crawl_queue (source_id);
 
 -- ---------------------------------------------------------------------
+-- Busca sem acento: configuração de texto "torwatch" = simple + unaccent
+-- ---------------------------------------------------------------------
+CREATE EXTENSION IF NOT EXISTS unaccent;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_ts_config WHERE cfgname = 'torwatch') THEN
+        CREATE TEXT SEARCH CONFIGURATION torwatch (COPY = simple);
+        ALTER TEXT SEARCH CONFIGURATION torwatch
+            ALTER MAPPING FOR asciiword, asciihword, hword_asciipart, word, hword, hword_part
+            WITH unaccent, simple;
+    END IF;
+END $$;
+
+-- ---------------------------------------------------------------------
 -- Páginas coletadas e indicadores extraídos
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS pages (
@@ -163,13 +177,28 @@ CREATE TABLE IF NOT EXISTS pages (
     title           TEXT        NOT NULL DEFAULT '',
     content         TEXT        NOT NULL DEFAULT '',
     content_tsv     TSVECTOR GENERATED ALWAYS AS (
-                        setweight(to_tsvector('simple', coalesce(title, '')), 'A') ||
-                        setweight(to_tsvector('simple', left(coalesce(content, ''), 500000)), 'B')
+                        setweight(to_tsvector('torwatch', coalesce(title, '')), 'A') ||
+                        setweight(to_tsvector('torwatch', left(coalesce(content, ''), 500000)), 'B')
                     ) STORED,
     first_seen_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_crawled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Migração: índice antigo (config 'simple', sensível a acento) -> 'torwatch'
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attrdef ad
+        JOIN pg_attribute a ON a.attrelid = ad.adrelid AND a.attnum = ad.adnum
+        WHERE ad.adrelid = 'pages'::regclass AND a.attname = 'content_tsv'
+          AND pg_get_expr(ad.adbin, ad.adrelid) LIKE '%torwatch%') THEN
+        ALTER TABLE pages DROP COLUMN IF EXISTS content_tsv;
+        ALTER TABLE pages ADD COLUMN content_tsv TSVECTOR GENERATED ALWAYS AS (
+            setweight(to_tsvector('torwatch', coalesce(title, '')), 'A') ||
+            setweight(to_tsvector('torwatch', left(coalesce(content, ''), 500000)), 'B')
+        ) STORED;
+    END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS pages_tsv_gin ON pages USING GIN (content_tsv);
 CREATE INDEX IF NOT EXISTS pages_domain_idx ON pages (domain_id);
 CREATE INDEX IF NOT EXISTS pages_crawled_idx ON pages (last_crawled_at DESC);

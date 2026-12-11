@@ -1,5 +1,6 @@
 """Busca full-text (tsvector) e por IP/CIDR (inet <<=)."""
 import ipaddress
+import re
 
 from . import boilerplate, db
 
@@ -16,6 +17,21 @@ def classify(q: str):
         return "cidr", net
     except ValueError:
         return "text", q
+
+
+SIMPLE_QUERY_RE = re.compile(r"^[\w\s.@-]+$")
+
+
+def text_query(q: str):
+    """(função SQL, termo). Consulta simples (só palavras) vira busca por prefixo:
+    "armazem" encontra "armazém", "armazemdc", "armazem.cloud". Com aspas, OR ou "-",
+    usa a sintaxe de websearch (frase exata, exclusão)."""
+    if SIMPLE_QUERY_RE.match(q) and q.strip().lower() != "or":
+        words = [w for w in re.split(r"[\s]+", q.strip()) if w.strip(".-@")]
+        if words and not any(w.startswith("-") for w in words):
+            return "to_tsquery", " & ".join(
+                "'" + w.replace("'", "") + "'" + (":*" if len(w) >= 3 else "") for w in words)
+    return "websearch_to_tsquery", q
 
 
 def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None):
@@ -59,10 +75,11 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
             LIMIT %s OFFSET %s"""
         rows = db.query(sql, (str(value), *params, PAGE_SIZE, offset))
     else:
+        tsfunc, term = text_query(value)
         sql = f"""
-            WITH q AS (SELECT websearch_to_tsquery('simple', %s) AS tsq)
+            WITH q AS (SELECT {tsfunc}('torwatch', %s) AS tsq)
             SELECT p.id, p.url, p.title, d.host, p.origin, p.last_crawled_at,
-                   ts_headline('simple', left(p.content, 200000), q.tsq,
+                   ts_headline('torwatch', left(p.content, 200000), q.tsq,
                        'StartSel=' || chr(1) || ', StopSel=' || chr(2) ||
                        ', MaxFragments=3, MaxWords=35, MinWords=12, FragmentDelimiter=" … "')
                        AS snippet,
@@ -74,7 +91,7 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
             WHERE p.content_tsv @@ q.tsq {extra}
             ORDER BY rank DESC, p.last_crawled_at DESC
             LIMIT %s OFFSET %s"""
-        rows = db.query(sql, (value, *params, PAGE_SIZE, offset))
+        rows = db.query(sql, (term, *params, PAGE_SIZE, offset))
 
     for r in rows:
         body, bp = r.pop("body", ""), r.pop("boilerplate", [])

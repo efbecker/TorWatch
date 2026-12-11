@@ -3,6 +3,7 @@ import ipaddress
 import json
 import logging
 import re
+import unicodedata
 
 import requests
 
@@ -55,9 +56,24 @@ def _context(text: str, start: int, end: int) -> str:
     return ("…" if a > 0 else "") + snippet + ("…" if b < len(text) else "")
 
 
+def _fold_char(c: str) -> str:
+    if c.isascii():
+        return c
+    base = unicodedata.normalize("NFKD", c)
+    return base[0] if base and not unicodedata.combining(base[0]) else c
+
+
+def fold(text: str) -> str:
+    """Remove acentos mantendo o mesmo comprimento (índices continuam válidos)."""
+    return "".join(_fold_char(c) for c in text)
+
+
 def _text_matches(rule, text: str):
-    """Procura a regra no texto. Retorna lista de (valor_encontrado, contexto)."""
-    kind, value = rule["kind"], rule["value"]
+    """Procura a regra no texto. Retorna lista de (valor_encontrado, contexto).
+
+    Sem diferenciar maiúsculas/minúsculas nem acentos ("armazem" encontra "Armazém")."""
+    kind, value = rule["kind"], fold(rule["value"])
+    original, text = text, fold(text)
     if kind == "keyword":
         pattern = re.compile(r"(?<!\w)" + re.escape(value) + r"(?!\w)", re.I)
     elif kind == "domain":
@@ -70,7 +86,7 @@ def _text_matches(rule, text: str):
         return []
     found = []
     for m in pattern.finditer(text):
-        found.append((m.group(0), _context(text, m.start(), m.end())))
+        found.append((original[m.start():m.end()], _context(original, m.start(), m.end())))
         if len(found) >= 5:
             break
     return found
