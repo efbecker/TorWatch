@@ -324,3 +324,11 @@ details[open] > .connector-head::before { content: "▾"; }
 textarea { width: 100%; resize: vertical; }
 .origin-badge { font-size: .7rem; padding: .05rem .45rem; border-radius: 5px; background: rgba(167, 139, 250, .15);
   color: #c4b5fd; border: 1px solid rgba(167, 139, 250, .35); vertical-align: middle; margin-left: .3rem; }
+
+/* Coletadas recentemente: uma linha por título, metadados alinhados */
+.clamp-1 { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.recent-list li { min-width: 0; }
+.recent-meta { display: flex; gap: .6rem; justify-content: space-between; align-items: baseline; min-width: 0; margin-top: .15rem; }
+.recent-meta .trunc { flex: 1 1 auto; min-width: 0; max-width: none; }
+.recent-meta .nowrap { flex: 0 0 auto; white-space: nowrap; }
+.grid-bottom { align-items: stretch; }

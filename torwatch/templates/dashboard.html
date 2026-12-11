@@ -173,10 +173,10 @@
 
   <section class="card">
     <div class="card-head"><h2>Coletadas recentemente</h2></div>
-    <ul class="list">
+    <ul class="list recent-list">
       {% for p in recent %}
-      <li><a href="{{ url_for('main.page_view', page_id=p.id) }}">{{ p.title or '(sem título)' }}</a>
-        <span class="mono small muted trunc block">{{ p.url }}</span></li>
+      <li><a class="clamp-1" href="{{ url_for('main.page_view', page_id=p.id) }}" title="{{ (p.title or '')[:300] }}">{{ (p.title or '(sem título)')[:160] }}</a>
+        <span class="recent-meta small muted"><span class="mono trunc">{{ p.url }}</span><span class="nowrap">{{ p.origin|origin_label }} · {{ p.last_crawled_at|ago }}</span></span></li>
       {% else %}<li class="muted">Nada coletado ainda.</li>{% endfor %}
     </ul>
   </section>

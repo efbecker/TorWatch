@@ -43,7 +43,7 @@ def dashboard():
            ORDER BY a.created_at DESC LIMIT 10"""
     )
     recent = db.query(
-        """SELECT p.id, p.url, p.title, p.last_crawled_at FROM pages p
+        """SELECT p.id, p.url, p.title, p.last_crawled_at, p.origin FROM pages p
            ORDER BY p.last_crawled_at DESC LIMIT 8"""
     )
     failures = db.query(
