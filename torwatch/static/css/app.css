@@ -56,7 +56,9 @@ code { background: var(--panel-2); padding: .05rem .35rem; border-radius: 4px; }
 .grid-dash { grid-template-columns: 360px minmax(0, 1fr); align-items: start; margin-bottom: 1rem; }
 .dash-main { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .dash-main > .card { margin-bottom: 0; }
-.grid-bottom { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
+.grid-bottom { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+.grid-bottom > .card { margin-bottom: 0; }
+@media (max-width: 1400px) { .grid-bottom { grid-template-columns: minmax(0, 1fr); } }
 .span-2 { grid-column: span 2; }
 .grid-page { grid-template-columns: minmax(300px, 420px) 1fr; align-items: start; }
 @media (max-width: 1100px) { .grid-dash, .grid-page, .grid-bottom { grid-template-columns: minmax(0, 1fr); } .span-2 { grid-column: auto; } .grid-dash .dash-main { order: -1; } }

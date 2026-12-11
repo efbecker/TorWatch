@@ -75,7 +75,7 @@ log "1/9 Instalando pacotes (apache2, postgresql, tor, python3)..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
-  apache2 postgresql postgresql-contrib tor sudo openssl ca-certificates curl \
+  apache2 postgresql postgresql-contrib tor tor-geoipdb sudo openssl ca-certificates curl \
   python3 python3-venv python3-pip python3-dev rsync >/dev/null
 
 # -----------------------------------------------------------------------------

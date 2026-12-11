@@ -149,10 +149,7 @@
     {% endif %}
   </section>
 
-  </div>
-</div>
-
-<div class="grid grid-bottom">
+  <div class="grid grid-bottom">
   <section class="card">
     <div class="card-head"><h2>Últimos alertas da Watchlist</h2><a href="{{ url_for('watch.alerts') }}" class="small">ver todos</a></div>
     {% if alerts %}
@@ -183,5 +180,7 @@
       {% else %}<li class="muted">Nada coletado ainda.</li>{% endfor %}
     </ul>
   </section>
+  </div>
+  </div>
 </div>
 {% endblock %}

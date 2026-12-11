@@ -217,6 +217,8 @@ def _geo(session, ip):
         r = session.get(f"https://ipinfo.io/{ip}/json", timeout=20)
         if r.ok:
             j = r.json()
+            if j.get("bogon") or "error" in j:
+                return {}
             return {"city": j.get("city", ""), "region": j.get("region", ""),
                     "country": j.get("country", ""), "org": j.get("org", ""),
                     "hostname": j.get("hostname", "")}
@@ -241,7 +243,11 @@ def _exit_info():
             info["country"] = _country(ctl, info["ip"])
     except Exception:
         pass
+    # ipinfo.io costuma limitar consultas vindas de saídas Tor; nesse caso consulta
+    # direto do servidor (só pergunta sobre um IP público de relé, nada sensível).
     geo = _geo(s, info["ip"])
+    if not geo.get("city") and not geo.get("org"):
+        geo = _geo(requests.Session(), info["ip"]) or geo
     info.update({k: v for k, v in geo.items() if v})
     return info
 
