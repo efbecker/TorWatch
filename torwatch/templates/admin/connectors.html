@@ -2,7 +2,7 @@
 {% block title %}Conectores de CTI{% endblock %}
 {% macro field_input(f, value, mask) %}
   {% if f.kind == 'bool' %}
-    <label class="check"><input type="checkbox" name="{{ f.name }}" value="1" {{ 'checked' if value in (True, '1', 'true', 'on') }}> {{ f.label }}</label>
+    <label class="check"><input type="checkbox" name="{{ f.name }}" value="1" {{ 'checked' if (f.default if value is none else value) in (True, '1', 'true', 'on') }}> {{ f.label }}</label>
   {% elif f.kind == 'textarea' %}
     <label class="span-all">{{ f.label }}{{ ' *' if f.required }}
       <textarea name="{{ f.name }}" rows="2" maxlength="5000">{{ value if value is not none else f.default }}</textarea></label>

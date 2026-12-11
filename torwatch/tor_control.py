@@ -1,4 +1,5 @@
 """Integração com o daemon Tor via stem (ControlPort + cookie) e systemd."""
+import logging
 import socket
 import subprocess
 import threading
@@ -7,6 +8,8 @@ import time
 import requests
 
 from .config import config
+
+log = logging.getLogger("torwatch.tor")
 
 ALLOWED_SERVICE_ACTIONS = ("start", "restart", "stop")
 
@@ -39,26 +42,6 @@ BOOTSTRAP_PHASES = {
     "circuit_create": "Montando circuitos",
     "done": "Conectado",
 }
-
-_cache = {}
-_cache_lock = threading.Lock()
-
-
-def _cached(key, ttl, fn):
-    now = time.monotonic()
-    with _cache_lock:
-        hit = _cache.get(key)
-        if hit and now - hit[0] < ttl:
-            return hit[1]
-    value = fn()
-    with _cache_lock:
-        _cache[key] = (now, value)
-    return value
-
-
-def _invalidate(key):
-    with _cache_lock:
-        _cache.pop(key, None)
 
 
 def service_state() -> str:
@@ -214,7 +197,7 @@ def _tor_session():
 def _geo(session, ip):
     """Cidade/região/provedor via ipinfo.io (melhor esforço)."""
     try:
-        r = session.get(f"https://ipinfo.io/{ip}/json", timeout=20)
+        r = session.get(f"https://ipinfo.io/{ip}/json", timeout=12)
         if r.ok:
             j = r.json()
             if j.get("bogon") or "error" in j:
@@ -232,12 +215,19 @@ def _exit_info():
             "checked_at": int(time.time()), "error": None}
     s = _tor_session()
     try:
-        r = s.get("https://check.torproject.org/api/ip", timeout=40)
+        r = s.get("https://check.torproject.org/api/ip", timeout=30)
         j = r.json()
         info["ip"], info["is_tor"] = j.get("IP"), bool(j.get("IsTor"))
     except (requests.RequestException, ValueError) as exc:
-        info["error"] = f"Não foi possível consultar o IP de saída: {type(exc).__name__}"
-        return info
+        log.warning("check.torproject.org via Tor falhou: %s", exc)
+        # Alternativa: só o IP (sem a confirmação "IsTor")
+        try:
+            info["ip"] = s.get("https://api.ipify.org", timeout=20).text.strip()[:45] or None
+        except requests.RequestException as exc2:
+            log.warning("api.ipify.org via Tor falhou: %s", exc2)
+        if not info["ip"]:
+            info["error"] = f"Não foi possível consultar o IP de saída: {type(exc).__name__}"
+            return info
     try:
         with _controller() as ctl:
             info["country"] = _country(ctl, info["ip"])
@@ -259,22 +249,107 @@ def _server_info():
         r = s.get("https://ipinfo.io/json", timeout=10)
         j = r.json()
         info.update({k: j.get(k, "") for k in ("ip", "city", "region", "country", "org")})
-    except (requests.RequestException, ValueError):
-        try:
-            info["ip"] = s.get("https://api.ipify.org", timeout=10).text.strip()[:45]
-        except requests.RequestException as exc:
+    except (requests.RequestException, ValueError) as exc:
+        log.warning("ipinfo.io direto falhou: %s", exc)
+        for url in ("https://api.ipify.org", "https://icanhazip.com", "https://ifconfig.me/ip"):
+            try:
+                ip = s.get(url, timeout=10).text.strip()[:45]
+            except requests.RequestException:
+                continue
+            if ip:
+                info["ip"] = ip
+                break
+        if not info["ip"]:
             info["error"] = f"Sem acesso direto à internet: {type(exc).__name__}"
     return info
 
 
+# As consultas acima podem levar dezenas de segundos (circuitos Tor lentos). Por isso
+# rodam em segundo plano e o resultado fica no banco (compartilhado entre os workers do
+# Gunicorn); a requisição do painel responde na hora com o último valor conhecido.
+EXIT_TTL, SERVER_TTL, RETRY_ERR, JOB_MAX = 300, 1800, 60, 150
+
+
+def _load(key):
+    from . import db
+    row = db.query_one("""SELECT value, extract(epoch FROM now() - updated_at)::float AS age
+                          FROM runtime_cache WHERE key = %s""", (key,))
+    return (row["value"], row["age"]) if row else (None, None)
+
+
+def _save(key, value):
+    from psycopg.types.json import Jsonb
+    from . import db
+    db.execute("""INSERT INTO runtime_cache (key, value, updated_at) VALUES (%s, %s, now())
+                  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()""",
+               (key, Jsonb(value)))
+
+
+def _mark_stale(key):
+    from . import db
+    db.execute("UPDATE runtime_cache SET updated_at = 'epoch' WHERE key = %s", (key,))
+
+
+def _invalidate(key):
+    if key == "exit":
+        try:
+            _mark_stale("tor_exit")
+        except Exception:  # banco indisponível não deve quebrar a ação no Tor
+            pass
+
+
+def _claim_job():
+    """Trava entre processos: só um worker atualiza por vez (expira em JOB_MAX s)."""
+    from . import db
+    return db.scalar(
+        """INSERT INTO runtime_cache (key, value, updated_at) VALUES ('net_job', '{}', now())
+           ON CONFLICT (key) DO UPDATE SET updated_at = now()
+           WHERE runtime_cache.updated_at < now() - make_interval(secs => %s)
+           RETURNING 1""", (JOB_MAX,)) is not None
+
+
+def _job(do_exit, do_server):
+    from . import db
+    try:
+        if do_exit:
+            info = _exit_info() if socks_open() else {
+                "ip": None, "error": "SOCKS do Tor fechado (Tor parado ou iniciando)",
+                "checked_at": int(time.time())}
+            _save("tor_exit", info)
+        if do_server:
+            _save("server_info", _server_info())
+    except Exception:
+        log.exception("Falha ao atualizar IP de saída/servidor")
+    finally:
+        try:
+            db.execute("DELETE FROM runtime_cache WHERE key = 'net_job'")
+        except Exception:
+            pass
+
+
+def _job_running():
+    from . import db
+    return bool(db.scalar(
+        """SELECT 1 FROM runtime_cache WHERE key = 'net_job'
+           AND updated_at > now() - make_interval(secs => %s)""", (JOB_MAX,)))
+
+
 def details(refresh: bool = False) -> dict:
-    if refresh:
-        _invalidate("exit")
-    exit_info = _cached("exit", 300, _exit_info) if socks_open() else {
-        "ip": None, "error": "SOCKS do Tor fechado"}
-    if exit_info.get("error"):
-        _invalidate("exit")  # não guarda falhas no cache
-    return {"exit": exit_info, "server": _cached("server", 1800, _server_info)}
+    exit_v, exit_age = _load("tor_exit")
+    srv_v, srv_age = _load("server_info")
+    need_exit = (refresh or exit_v is None or exit_age > EXIT_TTL
+                 or (bool(exit_v.get("error") or not exit_v.get("ip")) and exit_age > RETRY_ERR))
+    need_srv = (srv_v is None or srv_age > SERVER_TTL
+                or (not srv_v.get("ip") and srv_age > RETRY_ERR))
+    pending = False
+    if need_exit or need_srv:
+        if _claim_job():
+            threading.Thread(target=_job, args=(need_exit, need_srv), daemon=True,
+                             name="torwatch-netinfo").start()
+            pending = True
+        else:
+            pending = _job_running()
+    return {"exit": exit_v or {}, "server": srv_v or {}, "pending": pending}
 
 
 # ---------------------------------------------------------------------------

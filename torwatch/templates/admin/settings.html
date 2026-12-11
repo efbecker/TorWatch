@@ -7,6 +7,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <fieldset><legend>Crawler</legend>
     <label class="check"><input type="checkbox" name="crawler_enabled" value="1" {{ 'checked' if cfg.crawler_enabled }}> Crawler ativo</label>
+    <label class="check"><input type="checkbox" name="discover_new_domains" value="1" {{ 'checked' if cfg.discover_new_domains }}> Descoberta automática: coletar também os domínios .onion novos encontrados nos links (até a profundidade global)</label>
     <label>Profundidade máxima global (0-5) <input type="number" name="max_depth_global" value="{{ cfg.max_depth_global }}" min="0" max="5"></label>
     <label>Intervalo mínimo entre requisições (s) <input type="number" name="request_delay_min" value="{{ cfg.request_delay_min }}" min="0" max="600"></label>
     <label>Intervalo máximo entre requisições (s, jitter) <input type="number" name="request_delay_max" value="{{ cfg.request_delay_max }}" min="0" max="600"></label>

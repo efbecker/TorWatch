@@ -14,7 +14,7 @@ os.environ.setdefault("TORWATCH_TRUSTED_PROXIES", "0")
 
 from pathlib import Path  # noqa: E402
 
-from torwatch import create_app, db, security, tor_control  # noqa: E402
+from torwatch import create_app, db, security, settings, tor_control  # noqa: E402
 
 tor_control.socks_open = lambda: True  # testes não dependem de um Tor real
 from torwatch.crawler import fetcher, parser, worker  # noqa: E402
@@ -32,7 +32,8 @@ def clean_db():
     with db.connection() as conn:
         conn.execute(sql)
         conn.execute("""TRUNCATE users, sessions, login_attempts, audit_log, sources, domains,
-                        crawl_queue, pages, watchlist_rules, alerts, crawler_heartbeat, connectors
+                        crawl_queue, pages, watchlist_rules, alerts, crawler_heartbeat, connectors,
+                        runtime_cache
                         RESTART IDENTITY CASCADE""")
     db.execute("INSERT INTO users (username, password_hash, role) VALUES ('admin', %s, 'admin')",
                (security.hash_password(PASSWORD),))
@@ -211,10 +212,14 @@ def test_depth_and_same_domain(app):
     w = worker.Worker()
     w.schedule_sources()
     w.process(w.claim())
-    urls = {r["url"] for r in db.query("SELECT url FROM crawl_queue")}
-    assert f"http://{ONION}.onion/a" in urls and f"http://{ONION2}.onion/" not in urls
-    # profundidade 1 alcançada: a página /a não enfileira mais nada
-    item = w.claim()
+    q = {r["url"]: r for r in db.query("SELECT url, source_id, depth FROM crawl_queue")}
+    assert f"http://{ONION}.onion/a" in q
+    # descoberta automática: o domínio externo entra só pela página inicial, sem fonte
+    ext = q[f"http://{ONION2}.onion/"]
+    assert ext["source_id"] is None and ext["depth"] == 1
+    items = {i["url"]: i for i in (w.claim(), w.claim())}
+    # profundidade 1 da fonte alcançada: a página /a não enfileira mais nada
+    item = items[f"http://{ONION}.onion/a"]
     assert item["depth"] == 1
     fetcher.fetch = lambda s, url, t, m: {"url": url, "status": 200, "content_type": "text/html",
                                           "size": 1, "sha256": "2" * 64, "body": '<a href="/b">b</a>'}
@@ -222,6 +227,30 @@ def test_depth_and_same_domain(app):
     assert db.scalar("SELECT count(*) FROM crawl_queue WHERE url LIKE '%%/b'") == 0
     # domínio externo foi registrado como descoberto
     assert db.scalar("SELECT count(*) FROM domains WHERE host = %s", (f"{ONION2}.onion",)) == 1
+    # o domínio descoberto é coletado e os links internos dele seguem (profundidade global)
+    item = items[f"http://{ONION2}.onion/"]
+    fetcher.fetch = lambda s, url, t, m: {"url": url, "status": 200, "content_type": "text/html",
+                                          "size": 1, "sha256": "3" * 64, "body": '<a href="/c">c</a>'}
+    w.process(item)
+    assert db.scalar("SELECT depth FROM crawl_queue WHERE url = %s", (f"http://{ONION2}.onion/c",)) == 2
+
+
+def test_discovery_can_be_disabled_and_backfills(app):
+    settings.set_many({"discover_new_domains": False})
+    db.execute("INSERT INTO sources (url, max_depth, same_domain_only) VALUES (%s, 1, TRUE)", (SEED,))
+    fetcher.fetch = lambda s, url, t, m: {"url": url, "status": 200, "content_type": "text/html",
+                                          "size": 1, "sha256": "4" * 64,
+                                          "body": f'<a href="http://{ONION2}.onion/x">b</a>'}
+    w = worker.Worker()
+    w.schedule_sources()
+    w.process(w.claim())
+    assert db.scalar("SELECT count(*) FROM crawl_queue WHERE host = %s", (f"{ONION2}.onion",)) == 0
+    # ao religar, os domínios já descobertos e nunca coletados entram na fila
+    settings.set_many({"discover_new_domains": True})
+    w.reload_settings()
+    w.queue_discovered()
+    assert db.scalar("SELECT url FROM crawl_queue WHERE host = %s", (f"{ONION2}.onion",)) == \
+        f"http://{ONION2}.onion/"
 
 
 def test_url_normalization_and_parser():
@@ -245,10 +274,24 @@ def test_tor_status_offline_and_details(app):
     _login(c)
     d = c.get("/api/tor/status").get_json()
     assert d["state"] in ("offline", "stopped", "bootstrapping") and "bootstrap_phase" in d
-    tor_control._cache["exit"] = (10**12, {"ip": "185.220.101.1", "is_tor": True, "country": "DE"})
-    tor_control._cache["server"] = (10**12, {"ip": "200.1.2.3", "country": "BR"})
+    # sem cache: dispara a consulta em segundo plano e responde na hora
+    calls = []
+    orig = tor_control._job
+    tor_control._job = lambda e, s: calls.append((e, s))
+    try:
+        d = c.get("/api/tor/details").get_json()
+        assert d["pending"] is True and d["exit"] == {}
+        d = c.get("/api/tor/details").get_json()  # trava entre workers: não dispara de novo
+        assert d["pending"] is True
+    finally:
+        tor_control._job = orig
+    assert calls == [(True, True)]
+    db.execute("DELETE FROM runtime_cache")
+    tor_control._save("tor_exit", {"ip": "185.220.101.1", "is_tor": True, "country": "DE"})
+    tor_control._save("server_info", {"ip": "200.1.2.3", "country": "BR"})
     d = c.get("/api/tor/details").get_json()
     assert d["exit"]["ip"] == "185.220.101.1" and d["server"]["country"] == "BR"
+    assert d["pending"] is False
 
 
 def test_boilerplate_removed_from_snippets(app):
@@ -297,7 +340,8 @@ def test_connectors_ingest_and_alert(app):
                                     "severity": "critical"})
     assert c.get("/admin/conectores").status_code == 200
     r = c.post("/admin/conectores/novo", data={"csrf_token": token, "kind": "ransomware_live",
-                                               "name": "RL", "interval_minutes": "60", "countries": "BR"})
+                                               "name": "RL", "interval_minutes": "60", "countries": "BR",
+                                               "import_leak_sites": "1"})
     assert r.status_code == 302
     r = c.post("/admin/conectores/novo", data={"csrf_token": token, "kind": "otx", "name": "OTX",
                                                "interval_minutes": "60", "api_key": "k123"})
@@ -307,6 +351,11 @@ def test_connectors_ingest_and_alert(app):
     assert db.scalar("SELECT count(*) FROM connectors") == 2
 
     def fake_get_json(self, session, url, **kw):
+        if url.endswith("/groups"):
+            return [{"name": "lockbit3", "locations": [
+                {"fqdn": f"{ONION2}.onion", "slug": f"http://{ONION2}.onion/leaks", "type": "DLS",
+                 "available": True, "enabled": True},
+                {"fqdn": f"{ONION}.onion", "slug": f"http://{ONION}.onion", "available": False}]}]
         if "recentvictims" in url:
             return [{"victim": "Acme Hosting Ltda", "group": "lockbit3", "country": "BR",
                      "attackdate": "2026-12-01 10:00:00", "website": "acme.com.br",
@@ -325,6 +374,8 @@ def test_connectors_ingest_and_alert(app):
     assert rows["ransomware_live"]["last_status"] == "ok", rows["ransomware_live"]["last_message"]
     assert rows["otx"]["last_status"] == "ok", rows["otx"]["last_message"]
     assert rows["otx"]["state"]["modified_since"].startswith("2026-12-10")
+    # sites de vazamento online viraram fontes do crawler (o offline não)
+    assert [r["url"] for r in db.query("SELECT url FROM sources")] == [f"http://{ONION2}.onion/leaks"]
     assert db.scalar("SELECT count(*) FROM pages WHERE origin = 'ransomware_live'") == 1  # filtro BR
     kinds = {r["kind"] for r in db.query(
         "SELECT r.kind FROM alerts a JOIN watchlist_rules r ON r.id = a.rule_id")}

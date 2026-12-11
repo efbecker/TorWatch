@@ -116,6 +116,8 @@
     lastState = s.state;
   }
 
+  var detailsTimer = null, detailsTries = 0;
+
   function renderDetails(d) {
     var e = d.exit || {}, v = d.server || {};
     text("tor-exit-ip", e.ip ? e.ip + (e.is_tor === false ? " (não é Tor!)" : "") : "—");
@@ -124,13 +126,20 @@
     text("srv-ip", v.ip || "—");
     text("srv-geo", v.ip ? geo(v) : "—");
     text("srv-org", v.org || "—");
-    text("tor-exit-note", e.error || v.error || (e.checked_at ? "IP de saída verificado em check.torproject.org às " +
-      new Date(e.checked_at * 1000).toLocaleTimeString() + ". Cada site .onion/destino pode usar outro circuito." : ""));
+    var note = e.error || v.error || (e.checked_at && e.ip ? "IP de saída verificado às " +
+      new Date(e.checked_at * 1000).toLocaleTimeString() + ". Cada site .onion/destino pode usar outro circuito." : "");
+    if (d.pending) note = e.ip ? "Atualizando em segundo plano…" : "Consultando IP de saída pela rede Tor (pode levar até 1 min)…";
+    text("tor-exit-note", note);
+    clearTimeout(detailsTimer);
+    if (d.pending && detailsTries < 40) {
+      detailsTries++;
+      detailsTimer = setTimeout(function () { loadDetails(false, true); }, 4000);
+    }
   }
 
-  function loadDetails(refresh) {
+  function loadDetails(refresh, polling) {
     if (!$("tor-exit-ip")) return;
-    text("tor-exit-note", "Consultando IP de saída pela rede Tor…");
+    if (!polling) detailsTries = 0;
     fetch("/api/tor/details" + (refresh ? "?refresh=1" : ""), { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(function (r) { return r.json(); })
       .then(renderDetails)

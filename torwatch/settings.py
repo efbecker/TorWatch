@@ -5,6 +5,7 @@ from . import db
 
 DEFAULTS = {
     "crawler_enabled": True,
+    "discover_new_domains": True,
     "max_depth_global": 3,
     "request_delay_min": 5,
     "request_delay_max": 15,

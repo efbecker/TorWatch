@@ -1,6 +1,7 @@
 """Conectores incluídos no TorWatch."""
 import hashlib
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -86,9 +87,53 @@ class RansomwareLive(Connector):
         Field("search_terms", "Buscar também por termos", "textarea",
               help="Um por linha ou separados por vírgula (nomes de clientes, marcas...). "
                    "Usa /searchvictims para cada termo."),
+        Field("import_leak_sites", "Cadastrar os sites .onion dos grupos como fontes do crawler", "bool",
+              default=True,
+              help="Uma vez por dia lê /v2/groups e adiciona os blogs de vazamento (.onion) online "
+                   "como seeds (profundidade 1). O crawler coleta só texto."),
         VIA_TOR,
     )
     BASE = "https://api.ransomware.live/v2"
+    GROUPS_EVERY = 24 * 3600
+
+    def _sync_leak_sites(self, s):
+        """Cadastra os sites .onion dos grupos (ransomware.live /v2/groups) como fontes."""
+        from .. import db
+        from ..crawler.urls import normalize_onion_url
+        if self.config.get("import_leak_sites", True) in (False, "0", "false", "off"):
+            return 0
+        if time.time() - float(self.state.get("groups_synced_at", 0) or 0) < self.GROUPS_EVERY:
+            return 0
+        groups = self.get_json(s, f"{self.BASE}/groups") or []
+        if isinstance(groups, dict):
+            groups = first(groups, "groups", "data", "results", default=[])
+        added = 0
+        with db.connection() as conn:
+            for g in groups:
+                if not isinstance(g, dict):
+                    continue
+                gname = str(first(g, "name", "group", default="?"))[:100]
+                for loc in g.get("locations") or []:
+                    if not isinstance(loc, dict):
+                        continue
+                    if loc.get("available") is False or loc.get("enabled") is False:
+                        continue
+                    raw = str(first(loc, "slug", "fqdn", default=""))
+                    if raw and "://" not in raw:
+                        raw = "http://" + raw
+                    url = normalize_onion_url(raw)
+                    if not url:
+                        continue
+                    kind = str(loc.get("type") or "site")
+                    cur = conn.execute(
+                        """INSERT INTO sources (name, url, max_depth, same_domain_only, recrawl_hours, notes)
+                           VALUES (%s, %s, 1, TRUE, 24, %s) ON CONFLICT (url) DO NOTHING""",
+                        (f"ransomware.live: {gname} ({kind})"[:160], url,
+                         "Importado automaticamente do conector ransomware.live (/v2/groups)."))
+                    added += cur.rowcount or 0
+        self.state["groups_synced_at"] = int(time.time())
+        self.state["leak_sites_added"] = int(self.state.get("leak_sites_added", 0)) + added
+        return added
 
     def _doc(self, v):
         name = str(first(v, "victim", "post_title", "name", "title", default="(sem nome)"))
@@ -119,6 +164,10 @@ class RansomwareLive(Connector):
 
     def fetch(self):
         s = self.session()
+        try:
+            self._sync_leak_sites(s)
+        except ConnectorError as exc:  # não impede a coleta das vítimas
+            self.state["groups_error"] = str(exc)[:300]
         items = self.get_json(s, f"{self.BASE}/recentvictims") or []
         if isinstance(items, dict):
             items = first(items, "victims", "data", "results", default=[])

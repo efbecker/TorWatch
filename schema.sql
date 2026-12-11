@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS settings (
 
 INSERT INTO settings (key, value) VALUES
     ('crawler_enabled',          'true'),
+    ('discover_new_domains',     'true'),
     ('max_depth_global',         '3'),
     ('request_delay_min',        '5'),
     ('request_delay_max',        '15'),
@@ -271,4 +272,14 @@ CREATE TABLE IF NOT EXISTS crawler_heartbeat (
     pages_failed  BIGINT      NOT NULL DEFAULT 0,
     started_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ---------------------------------------------------------------------
+-- Cache de dados de rede (IP de saída do Tor e IP público do servidor),
+-- compartilhado entre os workers do Gunicorn
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS runtime_cache (
+    key         VARCHAR(64) PRIMARY KEY,
+    value       JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );

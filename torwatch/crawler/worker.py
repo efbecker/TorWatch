@@ -105,6 +105,20 @@ class Worker:
             ).fetchall():
                 boilerplate.update_domain(conn, row["id"])
 
+    def queue_discovered(self):
+        """Coloca na fila a página inicial de .onion já descobertos que nunca foram coletados
+        (ex.: descobertos antes da descoberta automática existir)."""
+        if not self.cfg.get("discover_new_domains", True):
+            return
+        db.execute(
+            """INSERT INTO crawl_queue (url, host, source_id, depth)
+               SELECT 'http://' || d.host || '/', d.host, NULL, 1 FROM domains d
+               WHERE d.kind = 'onion' AND NOT d.blocked
+                 AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.domain_id = d.id)
+                 AND NOT EXISTS (SELECT 1 FROM crawl_queue q WHERE q.host = d.host)
+               ORDER BY d.last_seen_at DESC LIMIT 50
+               ON CONFLICT (url) DO NOTHING""")
+
     def claim(self):
         return db.query_one(
             """UPDATE crawl_queue q SET status = 'in_progress', locked_at = now(),
@@ -193,16 +207,25 @@ class Worker:
             return alerts
 
     def _enqueue_links(self, conn, item, src, links):
+        """Enfileira os links encontrados.
+
+        - Links do mesmo domínio (ou do domínio da seed) seguem a profundidade da fonte.
+        - Links para outros domínios: se a fonte permite sair do domínio, seguem normalmente;
+          senão, com a "descoberta automática" ligada, entra só a página inicial do domínio
+          novo (sem fonte), limitada pela profundidade global. É isso que torna a coleta
+          recursiva: cada .onion descoberto passa a ser coletado e revela outros.
+        """
         if not links:
             return
         global_max = int(self.cfg["max_depth_global"])
-        max_depth = min(src["max_depth"], global_max) if src else 0
+        max_depth = min(src["max_depth"], global_max) if src else global_max
         next_depth = item["depth"] + 1
         same_only = src["same_domain_only"] if src else True
         seed_host = onion_host(src["url"]) if src else item["host"]
         recrawl_hours = src["recrawl_hours"] if src else 24
+        discover = bool(self.cfg.get("discover_new_domains", True))
 
-        rows = []
+        rows, roots = [], set()
         for link in links:
             host = onion_host(link)
             if not host:
@@ -211,11 +234,13 @@ class Worker:
             conn.execute(
                 "INSERT INTO domains (host) VALUES (%s) ON CONFLICT (host) DO UPDATE SET last_seen_at = now()",
                 (host,))
-            if next_depth > max_depth:
-                continue
-            if same_only and host != seed_host:
-                continue
-            rows.append((link, host, item["source_id"], next_depth, recrawl_hours))
+            internal = host in (item["host"], seed_host)
+            if internal or not same_only:
+                if next_depth <= max_depth:
+                    rows.append((link, host, item["source_id"], next_depth, recrawl_hours))
+            elif discover and next_depth <= global_max and host not in roots:
+                roots.add(host)
+                rows.append((f"http://{host}/", host, None, next_depth, 24))
         if rows:
             with conn.cursor() as cur:
                 cur.executemany(
@@ -243,6 +268,7 @@ class Worker:
                     connectors.run_due()
                     if self.cfg["crawler_enabled"]:
                         self.schedule_sources()
+                        self.queue_discovered()
                     last_maintenance = time.monotonic()
 
                 if not self.cfg["crawler_enabled"]:
