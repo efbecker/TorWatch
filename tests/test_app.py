@@ -621,7 +621,18 @@ def test_email_alerts_smtp(app, monkeypatch):
     r = c.post("/admin/configuracoes", data=form)
     assert r.status_code == 302 and settings.get("smtp_password") == "s3nha-app"
     page = c.get("/admin/configuracoes").text
-    assert "s3nha-app" not in page and "Enviar e-mail de teste" in page
+    assert "s3nha-app" not in page and "Salvar e enviar e-mail de teste" in page
+    # erro de validação não perde o que foi digitado
+    bad = dict(form, smtp_to="soc@exemplo.com, nao-e-email", smtp_host="smtp.novo.com")
+    r = c.post("/admin/configuracoes", data=bad)
+    assert r.status_code == 400 and "Destinatário(s) inválido(s): nao-e-email" in r.text
+    assert 'value="smtp.novo.com"' in r.text and settings.get("smtp_host") == "smtp.exemplo.com"
+    # "Salvar e enviar e-mail de teste" salva e envia na mesma ação
+    FakeSMTP.sent = []
+    r = c.post("/admin/configuracoes", data=dict(form, smtp_host="smtp2.exemplo.com", action="test_email"),
+               follow_redirects=True)
+    assert settings.get("smtp_host") == "smtp2.exemplo.com" and FakeSMTP.sent[-1][0] == "smtp2.exemplo.com"
+    assert "e-mail de teste enviado" in r.text
     # salvar de novo com a máscara mantém a senha
     form["smtp_password"] = "••••••••"
     c.post("/admin/configuracoes", data=form)

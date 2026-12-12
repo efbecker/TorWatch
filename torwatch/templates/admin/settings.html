@@ -43,8 +43,11 @@
     <label class="span-all">URL pública do painel (links do e-mail) <input type="url" name="public_url" value="{{ cfg.public_url }}" maxlength="300" placeholder="{{ default_public_url or 'https://cti.seudominio.com.br' }}"></label>
     <label class="check"><input type="checkbox" name="smtp_verify_tls" value="1" {{ 'checked' if cfg.smtp_verify_tls }}> Validar o certificado TLS do servidor</label>
     {% if cfg.smtp_password %}<label class="check"><input type="checkbox" name="smtp_password_clear" value="1"> Apagar a senha salva</label>{% endif %}
-    <small class="muted field-help span-all">Um e-mail por página com alerta, com a regra, o trecho encontrado e o link para o TorWatch. Gmail/Google Workspace e Microsoft 365 exigem senha de app (ou SMTP AUTH habilitado). Salve antes de usar o botão de teste.</small>
-    <button class="btn btn-sm" type="submit" form="smtp-test-form">Enviar e-mail de teste</button>
+    <small class="muted field-help span-all">Um e-mail por página com alerta, com a regra, o trecho encontrado e o link para o TorWatch. Gmail/Google Workspace e Microsoft 365 exigem senha de app (ou SMTP AUTH habilitado). O botão de teste salva tudo antes de enviar.</small>
+    <div class="btn-row span-all">
+      <button class="btn btn-primary btn-sm" type="submit" name="action" value="save">Salvar configurações</button>
+      <button class="btn btn-sm" type="submit" name="action" value="test_email">Salvar e enviar e-mail de teste</button>
+    </div>
   </fieldset>
   <fieldset><legend>Webhook de alertas (JSON)</legend>
     <label class="check"><input type="checkbox" name="webhook_enabled" value="1" {{ 'checked' if cfg.webhook_enabled }}> Enviar alertas via webhook</label>
@@ -56,8 +59,5 @@
     <label>Expiração por inatividade (min) <input type="number" name="session_idle_minutes" value="{{ cfg.session_idle_minutes }}" min="5" max="480"></label>
   </fieldset>
   <button class="btn btn-primary" type="submit">Salvar configurações</button>
-</form>
-<form id="smtp-test-form" method="post" action="{{ url_for('admin.smtp_test') }}" hidden>
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 </form>
 {% endblock %}
