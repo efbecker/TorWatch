@@ -10,7 +10,7 @@ QUEUE_LABELS = {"pending": "Pendente", "in_progress": "Coletando", "done": "Conc
                 "error": "Erro", "skipped": "Ignorado"}
 
 
-ORIGIN_LABELS = {"tor": "Tor", "ransomware_live": "ransomware.live", "otx": "OTX",
+ORIGIN_LABELS = {"tor": "Tor", "i2p": "I2P", "api": "APIs de CTI", "ransomware_live": "ransomware.live", "otx": "OTX",
                  "hudsonrock": "Hudson Rock", "hibp": "HIBP", "generic_json": "API"}
 
 

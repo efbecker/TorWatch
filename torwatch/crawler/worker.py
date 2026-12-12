@@ -14,11 +14,11 @@ import signal
 import socket
 import time
 
-from .. import boilerplate, db, eventlog, ingest, settings, tor_control
+from .. import boilerplate, db, eventlog, i2p_control, ingest, settings, tor_control
 from .. import connectors
 from .. import watchlist as wl
 from . import fetcher, parser
-from .urls import onion_host
+from .urls import network_of, onion_host, url_network
 
 log = logging.getLogger("torwatch.crawler")
 
@@ -102,7 +102,7 @@ class Worker:
         """Calcula o boilerplate de domínios coletados antes desta versão."""
         with db.connection() as conn:
             for row in conn.execute(
-                """SELECT d.id FROM domains d WHERE d.boilerplate_at IS NULL AND d.kind = 'onion'
+                """SELECT d.id FROM domains d WHERE d.boilerplate_at IS NULL AND d.kind IN ('onion', 'i2p')
                    AND EXISTS (SELECT 1 FROM pages p WHERE p.domain_id = d.id) LIMIT 20"""
             ).fetchall():
                 boilerplate.update_domain(conn, row["id"])
@@ -124,11 +124,11 @@ class Worker:
         db.execute(
             """INSERT INTO crawl_queue (url, host, source_id, depth)
                SELECT 'http://' || d.host || '/', d.host, NULL, 1 FROM domains d
-               WHERE d.kind = 'onion' AND NOT d.blocked
+               WHERE (d.kind = 'onion' OR (d.kind = 'i2p' AND %s)) AND NOT d.blocked
                  AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.domain_id = d.id)
                  AND NOT EXISTS (SELECT 1 FROM crawl_queue q WHERE q.host = d.host)
                ORDER BY d.last_seen_at DESC LIMIT 50
-               ON CONFLICT (url) DO NOTHING""")
+               ON CONFLICT (url) DO NOTHING""", (bool(self.cfg.get("i2p_enabled", True)),))
 
     def claim(self):
         return db.query_one(
@@ -165,10 +165,31 @@ class Worker:
             self._finish(item, "skipped", "Limite de páginas por domínio atingido")
             return
 
+        network = url_network(url) or "onion"
+        timeout = int(cfg["request_timeout"])
+        if network == "i2p":
+            if not cfg.get("i2p_enabled", True):
+                self._finish(item, "skipped", "Coleta I2P desativada nas Configurações")
+                return
+            timeout = max(timeout, 90)  # I2P é bem mais lento que o Tor
         try:
-            if not tor_control.socks_open():
+            if network == "i2p":
+                if not i2p_control.proxy_open():
+                    raise fetcher.I2PUnavailable("Proxy do I2P indisponível (i2pd parado ou iniciando)")
+            elif not tor_control.socks_open():
                 raise fetcher.TorUnavailable("SOCKS do Tor indisponível (Tor parado ou iniciando)")
-            res = fetcher.fetch(self.session, url, int(cfg["request_timeout"]), int(cfg["max_page_bytes"]))
+            res = fetcher.fetch(self.session, url, timeout, int(cfg["max_page_bytes"]))
+        except fetcher.I2PUnavailable as exc:
+            # Não penaliza nem segura o worker: tenta de novo em 5 min e segue com o Tor
+            db.execute(
+                """UPDATE crawl_queue SET status = 'pending', attempts = attempts - 1, locked_at = NULL,
+                          last_error = %s, next_run_at = now() + interval '5 minutes' WHERE id = %s""",
+                (str(exc), item["id"]),
+            )
+            if time.monotonic() - getattr(self, "_i2p_warned", -1e9) > 300:
+                self._i2p_warned = time.monotonic()
+                logging.getLogger("torwatch.i2p").warning("Aguardando o I2P: %s", exc)
+            return
         except fetcher.TorUnavailable as exc:
             # Não penaliza o item: devolve à fila e aguarda o Tor
             db.execute(
@@ -222,7 +243,9 @@ class Worker:
                 conn, host=item["host"], url=item["url"], title=data["title"], text=data["text"],
                 ips=data["ips"], indicators=data["indicators"], links=data["links"],
                 source_id=item["source_id"], depth=item["depth"], http_status=res["status"],
-                content_type=res["content_type"], size=res["size"], sha256=res["sha256"])
+                content_type=res["content_type"], size=res["size"], sha256=res["sha256"],
+                origin="i2p" if network_of(item["host"]) == "i2p" else "tor",
+                domain_kind=network_of(item["host"]) or "onion")
             self._enqueue_links(conn, item, src, data["links"])
             return alerts
 
@@ -244,6 +267,7 @@ class Worker:
         seed_host = onion_host(src["url"]) if src else item["host"]
         recrawl_hours = src["recrawl_hours"] if src else 24
         discover = bool(self.cfg.get("discover_new_domains", True))
+        i2p_on = bool(self.cfg.get("i2p_enabled", True))
 
         rows, roots = [], set()
         for link in links:
@@ -251,12 +275,16 @@ class Worker:
             if not host:
                 continue
             # Domínio novo descoberto: registra mesmo que não vá ser coletado
+            net = network_of(host)
             new = conn.execute(
-                """INSERT INTO domains (host) VALUES (%s)
+                """INSERT INTO domains (host, kind) VALUES (%s, %s)
                    ON CONFLICT (host) DO UPDATE SET last_seen_at = now()
-                   RETURNING (xmax = 0) AS inserted""", (host,)).fetchone()
+                   RETURNING (xmax = 0) AS inserted""", (host, net)).fetchone()
             if new and new["inserted"]:
-                log.info("Novo .onion descoberto: %s", host, extra={"details": {"via": item["url"]}})
+                log.info("Novo .%s descoberto: %s", "i2p" if net == "i2p" else "onion", host,
+                         extra={"details": {"via": item["url"], "network": net}})
+            if net == "i2p" and not i2p_on:
+                continue
             internal = host in (item["host"], seed_host)
             if internal or not same_only:
                 if next_depth <= max_depth:

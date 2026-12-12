@@ -1,4 +1,5 @@
-"""Download seguro via SOCKS5 do Tor: somente texto, tamanho limitado, só .onion."""
+"""Download seguro: .onion via SOCKS5 do Tor e .i2p via proxy HTTP do i2pd.
+Somente texto, tamanho limitado e sem sair da rede de origem."""
 import hashlib
 
 import requests
@@ -7,7 +8,7 @@ import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 from ..config import config
-from .urls import normalize_onion_url
+from .urls import normalize_dark_url, url_network
 
 ALLOWED_TYPES = ("text/html", "text/plain", "application/xhtml+xml")
 MAX_REDIRECTS = 5
@@ -22,6 +23,19 @@ class FetchError(Exception):
 
 class TorUnavailable(FetchError):
     pass
+
+
+class I2PUnavailable(FetchError):
+    pass
+
+
+def proxies_for(network: str) -> dict:
+    if network == "i2p":
+        proxy = f"http://{config.I2P_PROXY_HOST}:{config.I2P_PROXY_PORT}"
+    else:
+        # socks5h = resolução DNS feita pelo Tor (obrigatório para .onion e evita vazamento de DNS)
+        proxy = f"socks5h://{config.TOR_SOCKS_HOST}:{config.TOR_SOCKS_PORT}"
+    return {"http": proxy, "https": proxy}
 
 
 def new_session(user_agent: str) -> requests.Session:
@@ -43,16 +57,25 @@ def new_session(user_agent: str) -> requests.Session:
 
 def fetch(session: requests.Session, url: str, timeout: int, max_bytes: int) -> dict:
     current = url
+    network = url_network(url) or "onion"
+    proxies = proxies_for(network)
     for _ in range(MAX_REDIRECTS + 1):
         try:
-            # verify=False: serviços .onion com HTTPS costumam usar certificados autoassinados;
-            # a autenticidade do destino já é garantida pelo endereço .onion v3.
+            # verify=False: serviços .onion/.i2p com HTTPS costumam usar certificados autoassinados;
+            # a autenticidade do destino já é garantida pelo próprio endereço.
             resp = session.get(current, timeout=(timeout, timeout), stream=True,
-                               allow_redirects=False, verify=False)
+                               allow_redirects=False, verify=False, proxies=proxies)
+        except requests.exceptions.ProxyError as exc:
+            if network == "i2p":
+                raise I2PUnavailable(f"Proxy do I2P indisponível ({config.I2P_PROXY_HOST}:"
+                                     f"{config.I2P_PROXY_PORT})") from None
+            raise FetchError(f"Erro no proxy: {str(exc)[:200]}") from None
         except requests.exceptions.ConnectionError as exc:
             msg = str(exc)
-            if "Connection refused" in msg and "9050" in msg:
+            if "Connection refused" in msg and str(config.TOR_SOCKS_PORT) in msg:
                 raise TorUnavailable("SOCKS do Tor indisponível (127.0.0.1:9050)") from None
+            if network == "i2p" and "Connection refused" in msg:
+                raise I2PUnavailable("Proxy do I2P indisponível") from None
             raise FetchError(f"Falha de conexão: {msg[:200]}") from None
         except requests.exceptions.Timeout:
             raise FetchError("Timeout") from None
@@ -61,9 +84,9 @@ def fetch(session: requests.Session, url: str, timeout: int, max_bytes: int) -> 
 
         with resp:
             if resp.is_redirect or resp.is_permanent_redirect:
-                nxt = normalize_onion_url(resp.headers.get("Location", ""), current)
-                if not nxt:
-                    raise FetchError("Redirecionamento para fora da rede .onion bloqueado",
+                nxt = normalize_dark_url(resp.headers.get("Location", ""), current)
+                if not nxt or url_network(nxt) != network:
+                    raise FetchError("Redirecionamento para fora da rede de origem bloqueado",
                                      retryable=False, status=resp.status_code)
                 current = nxt
                 continue

@@ -95,6 +95,17 @@ Instalação a partir de um clone local: `sudo ./install.sh` (mesmas opções).
 
 ---
 
+## Rede I2P (.i2p)
+
+O `install.sh` instala o **i2pd** (desative com `--no-i2p`), com proxy HTTP em `127.0.0.1:4444` e console em
+`127.0.0.1:7070`, ambos só no loopback. O crawler envia os endereços `.i2p` (nomes do address book e `.b32.i2p`) pelo
+proxy do i2pd e os `.onion` pelo Tor, sem nunca seguir redirecionamentos de uma rede para outra. Os `.i2p` encontrados
+em links ou no texto entram na descoberta automática como os `.onion`. O dashboard tem um card **Rede I2P** (estado,
+túneis, roteadores, tráfego e botões Iniciar/Reiniciar/Parar), e Domínios e Pesquisa têm filtro por rede. Em **Fontes**
+há um botão que cadastra diretórios públicos do I2P (reg.i2p, notbob.i2p, identiguy.i2p) como seeds. Depois de
+iniciado, o I2P leva de 3 a 10 minutos para montar os túneis; até lá os itens `.i2p` esperam na fila. A coleta I2P
+pode ser desligada em Administração › Configurações.
+
 ## Logs
 
 Menu **Logs** (administradores):

@@ -4,7 +4,7 @@ import re
 
 from bs4 import BeautifulSoup
 
-from .urls import ONION_IN_TEXT_RE, normalize_onion_url
+from .urls import I2P_IN_TEXT_RE, ONION_IN_TEXT_RE, normalize_dark_url
 
 STRIP_TAGS = ("script", "style", "noscript", "iframe", "svg", "canvas", "template", "object",
               "embed", "head", "form", "button", "select", "input", "textarea")
@@ -107,16 +107,17 @@ def extract_indicators(text: str) -> set:
 def extract_onion_links(base_url: str, hrefs: list, text: str) -> set:
     links = set()
     for href in hrefs:
-        url = normalize_onion_url(href, base_url)
+        url = normalize_dark_url(href, base_url)
         if url:
             links.add(url)
     # Endereços .onion citados em texto puro (comum em pastes e diretórios)
-    for m in ONION_IN_TEXT_RE.finditer(text):
-        url = normalize_onion_url("http://" + m.group(1).lower() + "/")
-        if url:
-            links.add(url)
-        if len(links) >= MAX_ITEMS:
-            break
+    for rx in (ONION_IN_TEXT_RE, I2P_IN_TEXT_RE):
+        for m in rx.finditer(text):
+            url = normalize_dark_url("http://" + m.group(1).lower() + "/")
+            if url:
+                links.add(url)
+            if len(links) >= MAX_ITEMS:
+                return links
     return links
 
 

@@ -475,3 +475,90 @@ def test_logs_page_events_and_system(app, tmp_path, monkeypatch):
     db.execute("UPDATE event_log SET ts = now() - interval '10 days' WHERE source = 'tor'")
     from torwatch import eventlog
     assert eventlog.prune(7) >= 1
+
+
+I2P_B32 = "c" * 52 + ".b32.i2p"
+
+
+def test_i2p_urls_crawl_and_filters(app, monkeypatch):
+    from torwatch import i2p_control, search
+    from torwatch.crawler.urls import network_of, normalize_dark_url
+    assert network_of("reg.i2p") == "i2p" and network_of(I2P_B32) == "i2p"
+    assert network_of(f"{ONION}.onion") == "onion" and network_of("example.com") is None
+    assert normalize_dark_url("/x#y", "http://reg.i2p/") == "http://reg.i2p/x"
+    links = parser.extract_onion_links("http://reg.i2p/", ["http://forum.i2p/a"], f"veja {I2P_B32} e zzz.i2p.")
+    assert links == {"http://forum.i2p/a", f"http://{I2P_B32}/", "http://zzz.i2p/"}
+
+    # seed .onion que aponta para um .i2p: o .i2p é descoberto e vai para a fila
+    db.execute("INSERT INTO sources (url, max_depth, same_domain_only) VALUES (%s, 1, TRUE)", (SEED,))
+    seen = []
+
+    def fake_fetch(s, url, t, m):
+        seen.append((url, fetcher.proxies_for("i2p" if ".i2p" in url else "onion")["http"], t))
+        body = '<a href="http://forum.i2p/">i2p</a>' if ".onion" in url else "<title>Forum I2P</title>hacker forum"
+        return {"url": url, "status": 200, "content_type": "text/html", "size": 1, "sha256": "5" * 64, "body": body}
+
+    monkeypatch.setattr(fetcher, "fetch", fake_fetch)
+    w = worker.Worker()
+    w.schedule_sources()
+    w.process(w.claim())
+    assert db.scalar("SELECT kind FROM domains WHERE host = 'forum.i2p'") == "i2p"
+    item = w.claim()
+    assert item["url"] == "http://forum.i2p/"
+    # proxy do I2P fechado: volta para a fila em 5 min, sem penalizar
+    monkeypatch.setattr(i2p_control, "proxy_open", lambda: False)
+    w.process(item)
+    row = db.query_one("SELECT status, attempts, next_run_at > now() + interval '4 minutes' AS later "
+                       "FROM crawl_queue WHERE url = 'http://forum.i2p/'")
+    assert row["status"] == "pending" and row["later"] and row["attempts"] == 0
+    # proxy aberto: coleta pelo proxy HTTP do i2pd com timeout maior
+    monkeypatch.setattr(i2p_control, "proxy_open", lambda: True)
+    db.execute("UPDATE crawl_queue SET next_run_at = now() WHERE url = 'http://forum.i2p/'")
+    w.process(w.claim())
+    assert seen[-1] == ("http://forum.i2p/", "http://127.0.0.1:4444", 90)
+    assert db.scalar("SELECT origin FROM pages WHERE url = 'http://forum.i2p/'") == "i2p"
+    assert search.search("hacker", network="i2p")["total"] == 1
+    assert search.search("hacker", network="tor")["total"] == 0
+
+    c = app.test_client()
+    _login(c)
+    html = c.get("/dominios?rede=i2p").text
+    assert "forum.i2p" in html and ONION not in html
+    assert "1 .i2p" in c.get("/").text
+    r = c.get("/pesquisa", query_string={"q": "hacker", "rede": "i2p"})
+    assert "Forum I2P" in r.text
+
+    # desligado nas Configurações: item .i2p é pulado
+    settings.set_many({"i2p_enabled": False})
+    w.reload_settings()
+    db.execute("INSERT INTO crawl_queue (url, host, depth) VALUES ('http://other.i2p/', 'other.i2p', 0)")
+    w.process(w.claim())
+    assert db.scalar("SELECT status FROM crawl_queue WHERE url = 'http://other.i2p/'") == "skipped"
+
+
+def test_i2p_status_and_suggested_sources(app, monkeypatch):
+    from torwatch import i2p_control
+    console = ("<b>Uptime:</b> 1 hours, 2 minutes<br><b>Network status:</b> OK<br>"
+               "<b>Tunnel creation success rate:</b> 41%<br><b>Received:</b> 12.5 MiB (3 KiB/s)<br>"
+               "<b>Routers:</b> 2345 <b>Floodfills:</b> 300<br><b>Client Tunnels:</b> 8 <b>Transit Tunnels:</b> 21")
+
+    class R:
+        text = console
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(i2p_control.requests.Session, "get", lambda self, url, timeout: R())
+    monkeypatch.setattr(i2p_control, "proxy_open", lambda: True)
+    monkeypatch.setattr(i2p_control, "service_state", lambda: "active")
+    i2p_control._cache["value"] = None
+    c = app.test_client()
+    _login(c)
+    d = c.get("/api/i2p/status").get_json()
+    assert d["state"] == "connected" and d["routers"] == 2345 and d["client_tunnels"] == 8
+    assert d["tunnel_success"] == 41 and d["network_status"] == "OK"
+    token = _csrf(c)
+    c.post("/fontes/i2p-sugeridas", data={"csrf_token": token})
+    c.post("/fontes/i2p-sugeridas", data={"csrf_token": token})
+    assert db.scalar("SELECT count(*) FROM sources WHERE url LIKE '%%.i2p/'") == 3
+    r = c.post("/fontes/nova", data={"csrf_token": token, "url": "http://forum.i2p/", "max_depth": "1"})
+    assert db.scalar("SELECT count(*) FROM sources WHERE url = 'http://forum.i2p/'") == 1

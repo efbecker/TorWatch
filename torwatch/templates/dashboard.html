@@ -7,6 +7,7 @@
 </form>
 
 <div class="grid grid-dash">
+  <div class="dash-side">
   <section class="card tor-card" id="tor-card" data-admin="{{ '1' if current_user.role == 'admin' else '0' }}">
     <div class="card-head">
       <h2>Rede Tor</h2>
@@ -53,6 +54,32 @@
     <p class="small" id="tor-msg" role="status"></p>
   </section>
 
+  <section class="card i2p-card" id="i2p-card" data-state="offline">
+    <div class="card-head">
+      <h2>Rede I2P</h2>
+      <span class="badge" id="i2p-state">verificando…</span>
+    </div>
+    <p class="muted small" id="i2p-summary">—</p>
+    <dl class="kv">
+      <dt>Serviço systemd</dt><dd id="i2p-service">—</dd>
+      <dt>Proxy HTTP</dt><dd id="i2p-proxy" class="mono small">—</dd>
+      <dt>Status da rede</dt><dd id="i2p-net">—</dd>
+      <dt>Túneis</dt><dd id="i2p-tunnels">—</dd>
+      <dt>Roteadores</dt><dd id="i2p-routers">—</dd>
+      <dt>Uptime</dt><dd id="i2p-uptime">—</dd>
+      <dt>Tráfego</dt><dd id="i2p-traffic" class="small">—</dd>
+    </dl>
+    {% if current_user.role == 'admin' %}
+    <div class="btn-row">
+      <button class="btn btn-sm" data-i2p-action="start">Iniciar</button>
+      <button class="btn btn-sm" data-i2p-action="restart" data-confirm="Reiniciar o i2pd? Ele leva alguns minutos para voltar a montar os túneis.">Reiniciar</button>
+      <button class="btn btn-sm btn-danger" data-i2p-action="stop" data-confirm="Parar o i2pd? A coleta .i2p fica parada.">Parar</button>
+    </div>
+    {% endif %}
+    <p class="small" id="i2p-msg" role="status"></p>
+  </section>
+  </div>
+
   <div class="dash-main">
   <section class="stats">
     <a href="{{ url_for('main.search', q='') }}" class="stat stat-blue">
@@ -66,9 +93,9 @@
     <a href="{{ url_for('main.domains') }}" class="stat stat-violet">
       <span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/></svg></span>
       <div class="stat-body">
-        <span class="stat-label">Domínios .onion</span>
+        <span class="stat-label">Domínios darknet</span>
         <span class="stat-num" data-stat="domains">{{ stats.domains }}</span>
-        <span class="stat-hint">descobertos</span>
+        <span class="stat-hint">{{ stats.domains - stats.domains_i2p }} .onion · {{ stats.domains_i2p }} .i2p</span>
       </div>
     </a>
     <a href="{{ url_for('main.domains', coletados=1) }}" class="stat stat-teal">
@@ -116,7 +143,7 @@
       <div class="stat-body">
         <span class="stat-label">Fontes ativas</span>
         <span class="stat-num" data-stat="sources">{{ stats.sources }}</span>
-        <span class="stat-hint">seeds .onion</span>
+        <span class="stat-hint">seeds .onion/.i2p</span>
       </div>
     </a>
   </section>

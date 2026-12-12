@@ -1,10 +1,13 @@
 # /etc/sudoers.d/torwatch — permite ao usuário da aplicação APENAS
-# iniciar/reiniciar/parar o serviço tor@default, sem senha.
+# iniciar/reiniciar/parar os serviços tor@default e i2pd, sem senha.
 Cmnd_Alias TORWATCH_TOR = /usr/bin/systemctl start tor@default, \
                           /usr/bin/systemctl restart tor@default, \
                           /usr/bin/systemctl stop tor@default, \
                           /usr/bin/systemctl --no-block start tor@default, \
                           /usr/bin/systemctl --no-block restart tor@default, \
                           /usr/bin/systemctl --no-block stop tor@default
+Cmnd_Alias TORWATCH_I2P = /usr/bin/systemctl --no-block start i2pd, \
+                          /usr/bin/systemctl --no-block restart i2pd, \
+                          /usr/bin/systemctl --no-block stop i2pd
 Defaults:torwatch !requiretty
-torwatch ALL=(root) NOPASSWD: TORWATCH_TOR
+torwatch ALL=(root) NOPASSWD: TORWATCH_TOR, TORWATCH_I2P

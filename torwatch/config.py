@@ -32,6 +32,12 @@ class Config:
     TOR_CONTROL_PORT = int(os.environ.get("TORWATCH_TOR_CONTROL_PORT", "9051"))
     TOR_SERVICE = os.environ.get("TORWATCH_TOR_SERVICE", "tor@default")
 
+    # I2P (i2pd): proxy HTTP local para .i2p e console web (somente leitura de status)
+    I2P_PROXY_HOST = os.environ.get("TORWATCH_I2P_PROXY_HOST", "127.0.0.1")
+    I2P_PROXY_PORT = int(os.environ.get("TORWATCH_I2P_PROXY_PORT", "4444"))
+    I2P_CONSOLE_URL = os.environ.get("TORWATCH_I2P_CONSOLE_URL", "http://127.0.0.1:7070/")
+    I2P_SERVICE = os.environ.get("TORWATCH_I2P_SERVICE", "i2pd")
+
     # Número de proxies reversos confiáveis à frente do Gunicorn (Apache = 1)
     TRUSTED_PROXIES = int(os.environ.get("TORWATCH_TRUSTED_PROXIES", "1"))
 

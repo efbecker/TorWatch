@@ -18,6 +18,7 @@ SOURCES = {
     "web": {"label": "Serviço web (Gunicorn)", "units": ["torwatch-web.service"]},
     "apache_error": {"label": "Apache · erros", "file": "torwatch_error.log"},
     "apache_access": {"label": "Apache · acessos", "file": "torwatch_access.log"},
+    "i2p": {"label": "I2P (i2pd)", "units": ["i2pd.service"]},
     "postgresql": {"label": "PostgreSQL", "units": ["postgresql.service", "postgresql@*"]},
 }
 LINE_CHOICES = (100, 200, 500, 1000)

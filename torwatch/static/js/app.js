@@ -245,7 +245,7 @@
   // ------------------------------------------------------------------
   (function () {
     if (!document.querySelector("[data-logs]")) return;
-    var SRC = { crawler: "Crawler", tor: "Tor", connector: "Conectores", watchlist: "Watchlist", web: "Painel web", system: "Sistema" };
+    var SRC = { crawler: "Crawler", tor: "Tor", i2p: "I2P", connector: "Conectores", watchlist: "Watchlist", web: "Painel web", system: "Sistema" };
     var LVL = { info: "info", warning: "aviso", error: "erro" };
     var tbody = $("log-rows"), MAX_ROWS = 600;
     var st = { source: "", level: "", worker: "", q: "", newest: 0, oldest: 0, live: true, pending: [], timer: null, seq: 0 };
@@ -405,7 +405,7 @@
       b.addEventListener("click", function () {
         var k = b.dataset.quick;
         st.worker = ""; $("log-worker").value = "";
-        if (k === "discovered") { st.level = ""; st.q = "Novo .onion"; st.source = "crawler"; }
+        if (k === "discovered") { st.level = ""; st.q = "descoberto:"; st.source = "crawler"; }
         else { st.level = k; st.q = ""; st.source = ""; }
         $("log-level").value = st.level; $("log-q").value = st.q;
         document.querySelectorAll(".log-chip").forEach(function (c) { c.classList.toggle("active", c.dataset.source === st.source); });
@@ -471,5 +471,55 @@
     showTab(window.location.hash === "#sistema" ? "system" : "events");
     reload();
     st.timer = setTimeout(tick, 3000);
+  })();
+
+  // ------------------------------------------------------------------
+  // Card da rede I2P (dashboard)
+  // ------------------------------------------------------------------
+  (function () {
+    var card = $("i2p-card");
+    if (!card) return;
+    var timer = null, fastUntil = 0;
+    var LABEL = { connected: "Conectado", bootstrapping: "Integrando à rede", stopped: "Parado", offline: "Offline" };
+    var BADGE = { connected: "badge-ok", bootstrapping: "badge-warn", stopped: "badge-off", offline: "badge-off" };
+    function render(d) {
+      card.setAttribute("data-state", d.state);
+      var b = $("i2p-state"); b.textContent = LABEL[d.state] || d.state; b.className = "badge " + (BADGE[d.state] || "");
+      var sum;
+      if (d.state === "connected") sum = "Túneis prontos: a coleta .i2p está ativa.";
+      else if (d.state === "bootstrapping") sum = "Montando túneis. Depois de iniciar, o I2P leva de 3 a 10 minutos para se integrar à rede.";
+      else if (d.service === "inactive" || d.service === "failed") sum = "O i2pd está parado. Os endereços .i2p ficam na fila até ele voltar.";
+      else sum = "i2pd não encontrado. Rode o deploy de novo para instalá-lo.";
+      text("i2p-summary", sum);
+      text("i2p-service", d.service || "—");
+      text("i2p-proxy", d.proxy + " · " + (d.proxy_open ? "aberto" : "fechado"));
+      text("i2p-net", d.network_status || "—");
+      text("i2p-tunnels", d.client_tunnels == null ? "—" : d.client_tunnels + " clientes · " + (d.transit_tunnels || 0) +
+        " de trânsito" + (d.tunnel_success != null ? " · " + d.tunnel_success + "% de sucesso" : ""));
+      text("i2p-routers", d.routers == null ? "—" : d.routers.toLocaleString("pt-BR") + " conhecidos");
+      text("i2p-uptime", d.uptime || "—");
+      text("i2p-traffic", d.received ? "↓ " + d.received + "  ↑ " + (d.sent || "—") : "—");
+      if (d.state === "bootstrapping") fastUntil = Math.max(fastUntil, Date.now() + 5000);
+    }
+    function poll() {
+      clearTimeout(timer);
+      fetch("/api/i2p/status", { credentials: "same-origin", headers: { Accept: "application/json" } })
+        .then(function (r) { return r.json(); }).then(render).catch(function () {})
+        .finally(function () { timer = setTimeout(poll, Date.now() < fastUntil ? 3000 : 15000); });
+    }
+    card.addEventListener("click", function (ev) {
+      var btn = ev.target.closest("[data-i2p-action]"); if (!btn) return;
+      var msg = btn.getAttribute("data-confirm");
+      if (msg && !window.confirm(msg)) return;
+      btn.disabled = true; text("i2p-msg", "Executando…");
+      fastUntil = Date.now() + 120000;
+      fetch("/api/i2p/service/" + btn.getAttribute("data-i2p-action"), { method: "POST", credentials: "same-origin",
+        headers: { "X-CSRF-Token": csrf, Accept: "application/json" } })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { var m = $("i2p-msg"); m.textContent = d.message; m.className = "small " + (d.ok ? "msg-ok" : "msg-err"); })
+        .catch(function () { text("i2p-msg", "Comando enviado; acompanhando o status…"); })
+        .finally(function () { btn.disabled = false; poll(); });
+    });
+    poll();
   })();
 })();

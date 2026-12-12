@@ -32,7 +32,7 @@ def index():
 def create():
     url = normalize_onion_url(request.form.get("url", ""))
     if not url:
-        flash("URL inválida: informe um endereço .onion v3 (56 caracteres) com http:// ou https://.", "error")
+        flash("URL inválida: informe um endereço .onion v3 (56 caracteres) ou .i2p, com http:// ou https://.", "error")
         return redirect(url_for("sources.index"))
     name = (request.form.get("name") or "").strip()[:160]
     depth = _int("max_depth", 1, 0, 5)
@@ -51,6 +51,28 @@ def create():
     audit.log("source_create", user=g.user, ip=client_ip(), url=url, max_depth=depth,
               same_domain_only=same)
     flash("Fonte cadastrada. O crawler vai agendá-la no próximo ciclo.", "success")
+    return redirect(url_for("sources.index"))
+
+
+I2P_DIRECTORIES = (
+    ("reg.i2p (registro de endereços I2P)", "http://reg.i2p/"),
+    ("notbob.i2p (diretório de sites I2P)", "http://notbob.i2p/"),
+    ("identiguy.i2p (status de sites I2P)", "http://identiguy.i2p/"),
+)
+
+
+@bp.route("/fontes/i2p-sugeridas", methods=["POST"])
+def add_i2p_directories():
+    """Cadastra diretórios públicos do I2P como seeds (seguem links para outros .i2p)."""
+    added = 0
+    for name, url in I2P_DIRECTORIES:
+        added += db.execute(
+            """INSERT INTO sources (name, url, max_depth, same_domain_only, recrawl_hours, notes, created_by)
+               VALUES (%s, %s, 1, FALSE, 24, 'Diretório I2P sugerido pelo TorWatch', %s)
+               ON CONFLICT (url) DO NOTHING""", (name, url, g.user["id"])) or 0
+    audit.log("source_create_i2p_directories", user=g.user, ip=client_ip(), added=added)
+    flash(f"{added} diretório(s) I2P adicionados como fontes." if added else
+          "Os diretórios I2P sugeridos já estavam cadastrados.", "success")
     return redirect(url_for("sources.index"))
 
 

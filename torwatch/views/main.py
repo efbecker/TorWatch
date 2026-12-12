@@ -13,9 +13,10 @@ def dashboard_stats():
     return db.query_one(
         """SELECT
              (SELECT count(*) FROM pages)                                   AS pages,
-             (SELECT count(*) FROM domains WHERE kind = 'onion')             AS domains,
-             (SELECT count(*) FROM domains WHERE kind = 'onion' AND last_ok_at IS NOT NULL) AS domains_online,
-             (SELECT count(*) FROM pages WHERE origin <> 'tor')            AS api_items,
+             (SELECT count(*) FROM domains WHERE kind IN ('onion', 'i2p'))   AS domains,
+             (SELECT count(*) FROM domains WHERE kind = 'i2p')               AS domains_i2p,
+             (SELECT count(*) FROM domains WHERE kind IN ('onion', 'i2p') AND last_ok_at IS NOT NULL) AS domains_online,
+             (SELECT count(*) FROM pages WHERE origin NOT IN ('tor', 'i2p')) AS api_items,
              (SELECT count(*) FROM page_ips)                                AS ips,
              (SELECT count(*) FROM crawl_queue WHERE status = 'pending')    AS queue_pending,
              (SELECT count(*) FROM crawl_queue WHERE status = 'error')      AS queue_error,
@@ -67,6 +68,8 @@ def _parse_date(value):
 def search():
     q = (request.args.get("q") or "").strip()[:500]
     domain = (request.args.get("domain") or "").strip()[:70]
+    net = request.args.get("rede", "")
+    net = net if net in ("tor", "i2p", "api") else ""
     date_from = _parse_date(request.args.get("from"))
     date_to = _parse_date(request.args.get("to"))
     try:
@@ -74,13 +77,13 @@ def search():
     except ValueError:
         page = 1
     result = None
-    if q or domain or date_from or date_to or "q" in request.args:
-        result = search_mod.search(q, page, domain, date_from, date_to)
+    if q or domain or date_from or date_to or net or "q" in request.args:
+        result = search_mod.search(q, page, domain, date_from, date_to, network=net)
         if q and page == 1:
             audit.log("search", user=g.user, ip=client_ip(), query=q, kind=result["kind"],
                       domain=domain, results=result["total"])
     return render_template("search.html", q=q, domain=domain, date_from=date_from,
-                           date_to=date_to, result=result)
+                           date_to=date_to, net=net, result=result)
 
 
 @bp.route("/pagina/<int:page_id>")
@@ -113,14 +116,18 @@ def page_view(page_id):
 def domains():
     q = (request.args.get("q") or "").strip().lower()[:70]
     collected = request.args.get("coletados") == "1"
+    net = request.args.get("rede", "")
+    kinds = [net] if net in ("onion", "i2p") else ["onion", "i2p"]
     rows = db.query(
         """SELECT d.*, (SELECT count(*) FROM pages p WHERE p.domain_id = d.id) AS pages
-           FROM domains d WHERE d.kind = 'onion' AND (%s = '' OR d.host LIKE %s)
+           FROM domains d WHERE d.kind = ANY(%s) AND (%s = '' OR d.host LIKE %s)
              AND (NOT %s OR d.last_ok_at IS NOT NULL)
            ORDER BY d.last_seen_at DESC LIMIT 300""",
-        (q, f"%{q}%", collected),
+        (kinds, q, f"%{q}%", collected),
     )
-    return render_template("domains.html", domains=rows, q=q, collected=collected)
+    counts = {r["kind"]: r["n"] for r in db.query(
+        "SELECT kind, count(*) AS n FROM domains WHERE kind IN ('onion', 'i2p') GROUP BY kind")}
+    return render_template("domains.html", domains=rows, q=q, collected=collected, net=net, counts=counts)
 
 
 @bp.route("/ips")

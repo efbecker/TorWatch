@@ -4,7 +4,7 @@
 #
 # Uso (a partir do diretório do repositório):
 #   sudo ./install.sh [--server-name cti.eduardobecker.com.br] [--port 8015]
-#                     [--admin-user admin] [--no-tls] [--no-cloudflare]
+#                     [--admin-user admin] [--no-tls] [--no-cloudflare] [--no-i2p]
 #                     [--cert /caminho/fullchain.pem --key /caminho/privkey.pem]
 #
 # Padrão: atrás de NAT + Cloudflare (Origin Rule reescrevendo a porta para
@@ -12,6 +12,7 @@
 #   --port 443      instalação "normal" exposta direto (com redirect 80->443)
 #   --no-tls        origem em HTTP puro (Cloudflare SSL/TLS em modo Flexible)
 #   --no-cloudflare não confia em cabeçalhos do Cloudflare para o IP real
+#   --no-i2p        não instala o i2pd (coleta da rede I2P/.i2p)
 #
 # Idempotente: rodar novamente atualiza código, dependências e schema, sem
 # apagar dados nem recriar o administrador.
@@ -32,6 +33,7 @@ SERVER_NAME="${TORWATCH_SERVER_NAME:-cti.eduardobecker.com.br}"
 LISTEN_PORT="${TORWATCH_PORT:-8015}"
 ORIGIN_TLS="${TORWATCH_ORIGIN_TLS:-1}"
 CLOUDFLARE="${TORWATCH_CLOUDFLARE:-1}"
+INSTALL_I2P="${TORWATCH_I2P:-1}"
 ADMIN_USER="${TORWATCH_ADMIN_USER:-admin}"
 CERT_FILE="${TORWATCH_CERT_FILE:-}"
 KEY_FILE="${TORWATCH_KEY_FILE:-}"
@@ -50,6 +52,7 @@ while [[ $# -gt 0 ]]; do
     --port)        LISTEN_PORT="$2"; shift 2 ;;
     --no-tls)      ORIGIN_TLS=0; shift ;;
     --no-cloudflare) CLOUDFLARE=0; shift ;;
+    --no-i2p)      INSTALL_I2P=0; shift ;;
     -h|--help)     sed -n '2,21p' "$0"; exit 0 ;;
     *) die "opção desconhecida: $1" ;;
   esac
@@ -168,6 +171,24 @@ install -m 0440 -o root -g root "${APP_DIR}/deploy/sudoers/torwatch" /etc/sudoer
 visudo -cf /etc/sudoers.d/torwatch >/dev/null || { rm -f /etc/sudoers.d/torwatch; die "sudoers inválido"; }
 systemctl enable tor >/dev/null 2>&1 || true
 systemctl restart tor@default
+
+# I2P (i2pd): proxy HTTP em 127.0.0.1:4444 e console em 127.0.0.1:7070 (padrões do pacote)
+if [[ "$INSTALL_I2P" == "1" ]]; then
+  log "7b/9 Instalando/atualizando o i2pd (rede I2P)..."
+  if apt-get install -y -qq --no-install-recommends i2pd >/dev/null; then
+    I2PCONF=/etc/i2pd/i2pd.conf
+    if [[ -f "$I2PCONF" ]]; then
+      # Garante que proxy HTTP e console fiquem só no loopback
+      for sec in http httpproxy; do
+        sed -i -E "/^\\[${sec}\\]/,/^\\[/{s/^#?\\s*address\\s*=.*/address = 127.0.0.1/}" "$I2PCONF"
+      done
+    fi
+    systemctl enable i2pd >/dev/null 2>&1 || true
+    systemctl restart i2pd || warn "não foi possível iniciar o i2pd (veja journalctl -u i2pd)"
+  else
+    warn "falha ao instalar o i2pd; a coleta .i2p ficará indisponível (rode de novo ou use --no-i2p)"
+  fi
+fi
 
 # -----------------------------------------------------------------------------
 log "8/9 Configurando Apache (porta ${LISTEN_PORT}, TLS=${ORIGIN_TLS}, Cloudflare=${CLOUDFLARE})..."

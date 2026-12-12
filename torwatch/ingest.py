@@ -65,6 +65,6 @@ def store_page(conn, *, host, url, title, text, ips=None, indicators=None, links
             cur.executemany("INSERT INTO page_links (page_id, target_url) VALUES (%s, %s) "
                             "ON CONFLICT DO NOTHING", [(page_id, link) for link in links])
 
-    if domain_kind == "onion":
+    if domain_kind in ("onion", "i2p"):
         boilerplate.update_domain(conn, domain_id)
     return page_id, domain_id, wl.match_page(conn, page_id, title or "", text)

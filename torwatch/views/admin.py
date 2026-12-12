@@ -147,6 +147,7 @@ def config_view():
             new["request_delay_max"] = new["request_delay_min"]
         new["crawler_enabled"] = request.form.get("crawler_enabled") == "1"
         new["discover_new_domains"] = request.form.get("discover_new_domains") == "1"
+        new["i2p_enabled"] = request.form.get("i2p_enabled") == "1"
         new["webhook_enabled"] = request.form.get("webhook_enabled") == "1"
         url = (request.form.get("webhook_url") or "").strip()[:500]
         if url and not url.startswith(("https://", "http://")):

@@ -59,7 +59,7 @@ def _substring_search(q: str, extra: str, params: list):
             return []
 
 
-def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None):
+def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None, network: str = ""):
     kind, value = classify(q)
     fallback = False
     offset = (max(page, 1) - 1) * PAGE_SIZE
@@ -67,6 +67,11 @@ def search(q: str, page: int = 1, domain: str = "", date_from=None, date_to=None
     if domain:
         filters.append("d.host ILIKE %s")
         params.append(f"%{domain.strip().lower()}%")
+    if network in ("tor", "i2p"):
+        filters.append("p.origin = %s")
+        params.append(network)
+    elif network == "api":
+        filters.append("p.origin NOT IN ('tor', 'i2p')")
     if date_from:
         filters.append("p.last_crawled_at >= %s")
         params.append(date_from)

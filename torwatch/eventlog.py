@@ -16,6 +16,7 @@ from . import db
 SOURCES = {
     "crawler": "Crawler",
     "tor": "Tor",
+    "i2p": "I2P",
     "connector": "Conectores",
     "watchlist": "Watchlist",
     "web": "Painel web",
@@ -25,6 +26,7 @@ LEVELS = ("info", "warning", "error")
 _PREFIX = (
     ("torwatch.crawler", "crawler"),
     ("torwatch.tor", "tor"),
+    ("torwatch.i2p", "i2p"),
     ("torwatch.connectors", "connector"),
     ("torwatch.watchlist", "watchlist"),
     ("torwatch.rescan", "watchlist"),
@@ -131,7 +133,7 @@ def summary():
         """SELECT count(*) FILTER (WHERE level = 'error' AND ts > now() - interval '1 hour') AS errors_1h,
                   count(*) FILTER (WHERE level = 'warning' AND ts > now() - interval '1 hour') AS warnings_1h,
                   count(*) FILTER (WHERE ts > now() - interval '24 hours') AS events_24h,
-                  count(*) FILTER (WHERE source = 'crawler' AND message LIKE 'Novo .onion%%'
+                  count(*) FILTER (WHERE source = 'crawler' AND message LIKE 'Novo .%% descoberto%%'
                                    AND ts > now() - interval '24 hours') AS discovered_24h
            FROM event_log WHERE ts > now() - interval '24 hours'""")
     top = {}

@@ -6,7 +6,13 @@
 <form class="card search-form" method="get">
   <input type="search" name="q" value="{{ q }}" maxlength="500" class="grow"
          placeholder='ransomware "acme corp" -teste  ·  200.10.20.47  ·  200.10.20.0/22  ·  2001:db8::/32'>
-  <input type="text" name="domain" value="{{ domain }}" placeholder="filtrar domínio .onion" maxlength="70">
+  <input type="text" name="domain" value="{{ domain }}" placeholder="filtrar domínio" maxlength="70">
+  <select name="rede" aria-label="Rede">
+    <option value="">Todas as redes</option>
+    <option value="tor" {{ 'selected' if net == 'tor' }}>Tor (.onion)</option>
+    <option value="i2p" {{ 'selected' if net == 'i2p' }}>I2P (.i2p)</option>
+    <option value="api" {{ 'selected' if net == 'api' }}>APIs de CTI</option>
+  </select>
   <label class="inline-label">de <input type="date" name="from" value="{{ date_from or '' }}"></label>
   <label class="inline-label">até <input type="date" name="to" value="{{ date_to or '' }}"></label>
   <button class="btn btn-primary" type="submit">Pesquisar</button>
@@ -18,8 +24,8 @@
     {% if result.kind == 'cidr' %}Busca por IP/sub-rede <span class="mono">{{ result.network }}</span>:
     {% elif result.kind == 'text' %}Busca textual:{% else %}Páginas mais recentes:{% endif %}
     <strong>{{ result.total }}</strong> resultado(s)
-    {% if domain or date_from or date_to %}<span class="small muted"> · filtros ativos:
-      {% if domain %}domínio "{{ domain }}"{% endif %}{% if date_from %} de {{ date_from }}{% endif %}{% if date_to %} até {{ date_to }}{% endif %}
+    {% if domain or date_from or date_to or net %}<span class="small muted"> · filtros ativos:
+      {% if net %}rede {{ net|origin_label }} {% endif %}{% if domain %}domínio "{{ domain }}"{% endif %}{% if date_from %} de {{ date_from }}{% endif %}{% if date_to %} até {{ date_to }}{% endif %}
       (<a href="{{ url_for('main.search', q=q) }}">limpar</a>)</span>{% endif %}
   </p>
   {% if result.fallback %}<p class="small muted">A palavra não apareceu como termo isolado; mostrando páginas que contêm o trecho "{{ q }}" dentro de outras palavras ou URLs.</p>{% endif %}

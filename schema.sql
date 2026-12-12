@@ -81,6 +81,7 @@ INSERT INTO settings (key, value) VALUES
     ('discover_new_domains',     'true'),
     ('crawler_workers',          '2'),
     ('log_retention_days',       '7'),
+    ('i2p_enabled',              'true'),
     ('max_depth_global',         '3'),
     ('request_delay_min',        '5'),
     ('request_delay_max',        '15'),

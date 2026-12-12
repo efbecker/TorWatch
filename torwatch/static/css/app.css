@@ -401,3 +401,13 @@ button.log-stat { cursor: pointer; } button.log-stat:hover { border-color: var(-
   .log-table th:nth-child(3), .log-table td:nth-child(3) { display: none; }
 }
 [hidden] { display: none !important; }
+
+/* I2P / redes */
+.dash-side { display: grid; gap: 1rem; align-content: start; min-width: 0; }
+.dash-side > .card { margin-bottom: 0; }
+.net-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .8rem; }
+.net-tabs .log-chip { text-decoration: none; }
+.net-badge { font-size: .72rem; font-weight: 700; padding: .05rem .45rem; border-radius: 4px; white-space: nowrap; }
+.net-onion { background: rgba(167, 139, 250, .15); color: #c4b5fd; }
+.net-i2p { background: rgba(56, 189, 248, .15); color: #7dd3fc; }
+.src-i2p { border-color: rgba(56, 189, 248, .7); }

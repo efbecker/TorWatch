@@ -8,6 +8,7 @@ DEFAULTS = {
     "discover_new_domains": True,
     "crawler_workers": 2,
     "log_retention_days": 7,
+    "i2p_enabled": True,
     "max_depth_global": 3,
     "request_delay_min": 5,
     "request_delay_max": 15,

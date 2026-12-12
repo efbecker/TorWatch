@@ -1,7 +1,7 @@
 """Endpoints JSON consumidos pelo frontend (status do Tor, ações e estatísticas)."""
 from flask import Blueprint, g, jsonify, request
 
-from .. import audit, client_ip, tor_control
+from .. import audit, client_ip, i2p_control, tor_control
 from .main import crawler_status, dashboard_stats
 
 bp = Blueprint("api", __name__, url_prefix="/api")
@@ -65,3 +65,21 @@ def stats():
 def watchlist_rescan_status():
     from .. import rescan
     return jsonify(rescan.status())
+
+
+@bp.route("/i2p/status")
+def i2p_status():
+    return jsonify(i2p_control.status())
+
+
+@bp.route("/i2p/service/<action>", methods=["POST"])
+def i2p_service(action):
+    denied = _admin_only()
+    if denied:
+        return denied
+    if action not in i2p_control.ALLOWED_SERVICE_ACTIONS:
+        return jsonify(ok=False, message="Ação inválida."), 400
+    result = i2p_control.service_action(action)
+    audit.log("i2p_service", user=g.user, ip=client_ip(), action=action, ok=result["ok"],
+              message=result["message"])
+    return jsonify(result), (200 if result["ok"] else 409)
