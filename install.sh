@@ -144,6 +144,14 @@ TORWATCH_LOG_LEVEL=INFO
 EOF
   umask 022
 fi
+# URL pública (links dos e-mails de alerta); acrescenta em instalações antigas
+if ! grep -q '^TORWATCH_PUBLIC_URL=' "$ENV_FILE"; then
+  if [[ "$CLOUDFLARE" == "1" || "$LISTEN_PORT" == "443" ]]; then
+    echo "TORWATCH_PUBLIC_URL=https://${SERVER_NAME}" >> "$ENV_FILE"
+  else
+    echo "TORWATCH_PUBLIC_URL=https://${SERVER_NAME}:${LISTEN_PORT}" >> "$ENV_FILE"
+  fi
+fi
 chown root:"$APP_USER" "$ENV_FILE"
 chmod 0640 "$ENV_FILE"
 

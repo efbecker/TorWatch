@@ -21,6 +21,31 @@
     <label>Tentativas em caso de erro <input type="number" name="max_retries" value="{{ cfg.max_retries }}" min="0" max="10"></label>
     <label class="span-all">User-Agent <input type="text" name="user_agent" value="{{ cfg.user_agent }}" maxlength="300"></label>
   </fieldset>
+  <fieldset id="email"><legend>E-mail de alertas (SMTP)</legend>
+    <label class="check span-all"><input type="checkbox" name="smtp_enabled" value="1" {{ 'checked' if cfg.smtp_enabled }}> Enviar alertas por e-mail</label>
+    <label>Servidor SMTP <input type="text" name="smtp_host" value="{{ cfg.smtp_host }}" maxlength="255" placeholder="smtp.gmail.com"></label>
+    <label>Porta <input type="number" name="smtp_port" value="{{ cfg.smtp_port }}" min="1" max="65535"></label>
+    <label>Segurança
+      <select name="smtp_security">
+        <option value="starttls" {{ 'selected' if cfg.smtp_security == 'starttls' }}>STARTTLS (porta 587)</option>
+        <option value="ssl" {{ 'selected' if cfg.smtp_security == 'ssl' }}>SSL/TLS (porta 465)</option>
+        <option value="none" {{ 'selected' if cfg.smtp_security == 'none' }}>Sem criptografia (relay interno, porta 25)</option>
+      </select></label>
+    <label>Usuário <input type="text" name="smtp_user" value="{{ cfg.smtp_user }}" maxlength="255" autocomplete="off" placeholder="alertas@seudominio.com.br"></label>
+    <label>Senha / senha de app
+      <input type="password" name="smtp_password" value="{{ secret_mask if cfg.smtp_password else '' }}" maxlength="500" autocomplete="new-password"
+             placeholder="{{ 'mantida (digite para trocar)' if cfg.smtp_password else 'senha do SMTP' }}"></label>
+    <label>Remetente (From) <input type="email" name="smtp_from" value="{{ cfg.smtp_from }}" maxlength="255" placeholder="torwatch@seudominio.com.br"></label>
+    <label class="span-all">Destinatários (separados por vírgula) <input type="text" name="smtp_to" value="{{ cfg.smtp_to }}" maxlength="2000" placeholder="soc@seudominio.com.br, noc@seudominio.com.br"></label>
+    <label>Severidade mínima
+      <select name="smtp_min_severity">{% for s in severities %}<option value="{{ s }}" {{ 'selected' if cfg.smtp_min_severity == s }}>{{ s|severity_label }}</option>{% endfor %}</select></label>
+    <label>Máximo de e-mails por hora <input type="number" name="smtp_max_per_hour" value="{{ cfg.smtp_max_per_hour }}" min="1" max="1000"></label>
+    <label class="span-all">URL pública do painel (links do e-mail) <input type="url" name="public_url" value="{{ cfg.public_url }}" maxlength="300" placeholder="{{ default_public_url or 'https://cti.seudominio.com.br' }}"></label>
+    <label class="check"><input type="checkbox" name="smtp_verify_tls" value="1" {{ 'checked' if cfg.smtp_verify_tls }}> Validar o certificado TLS do servidor</label>
+    {% if cfg.smtp_password %}<label class="check"><input type="checkbox" name="smtp_password_clear" value="1"> Apagar a senha salva</label>{% endif %}
+    <small class="muted field-help span-all">Um e-mail por página com alerta, com a regra, o trecho encontrado e o link para o TorWatch. Gmail/Google Workspace e Microsoft 365 exigem senha de app (ou SMTP AUTH habilitado). Salve antes de usar o botão de teste.</small>
+    <button class="btn btn-sm" type="submit" form="smtp-test-form">Enviar e-mail de teste</button>
+  </fieldset>
   <fieldset><legend>Webhook de alertas (JSON)</legend>
     <label class="check"><input type="checkbox" name="webhook_enabled" value="1" {{ 'checked' if cfg.webhook_enabled }}> Enviar alertas via webhook</label>
     <label class="span-all">URL (Slack, Teams, Telegram bot, SOAR…) <input type="url" name="webhook_url" value="{{ cfg.webhook_url }}" maxlength="500" placeholder="https://hooks.slack.com/services/…"></label>
@@ -31,5 +56,8 @@
     <label>Expiração por inatividade (min) <input type="number" name="session_idle_minutes" value="{{ cfg.session_idle_minutes }}" min="5" max="480"></label>
   </fieldset>
   <button class="btn btn-primary" type="submit">Salvar configurações</button>
+</form>
+<form id="smtp-test-form" method="post" action="{{ url_for('admin.smtp_test') }}" hidden>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 </form>
 {% endblock %}

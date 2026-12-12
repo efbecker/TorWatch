@@ -157,13 +157,15 @@ def run_connector(row) -> dict:
             text = doc.text.strip()
             if doc.url:
                 text = f"{text}\n\nFonte: {doc.url}"
-            _pid, _did, alerts = ingest.store_page(
+            pid, _did, alerts = ingest.store_page(
                 conn, host=cls.host, url=f"{cls.kind}://{doc.key}"[:2000], title=doc.title,
                 text=text, origin=cls.kind, connector_id=row["id"], domain_kind="api",
                 content_type="application/json", published_at=doc.published_at,
                 ips=None if not doc.extra_ips else (doc.extra_ips | _ips(doc)))
             stored += 1
-            new_alerts.extend((a, doc.url or f"{cls.kind}://{doc.key}") for a in alerts)
+            if alerts:
+                new_alerts.append((alerts, {"id": pid, "url": doc.url or f"{cls.kind}://{doc.key}",
+                                            "title": doc.title, "origin": cls.kind}))
         conn.execute(
             """UPDATE connectors SET state = %s, last_run_at = now(), last_ok_at = now(),
                       last_status = 'ok', last_message = %s, items_last_run = %s,
@@ -171,12 +173,9 @@ def run_connector(row) -> dict:
             (Jsonb(conn_obj.state), f"{stored} item(ns) em {time.monotonic() - started:.1f}s",
              stored, stored, row["id"]),
         )
-    by_url = {}
-    for alert, url in new_alerts:
-        by_url.setdefault(url, []).append(alert)
-    for url, alerts in by_url.items():
-        wl.notify_webhook(alerts, url)
-    return {"items": stored, "alerts": len(new_alerts)}
+    for alerts, page in new_alerts:
+        wl.notify(alerts, page)
+    return {"items": stored, "alerts": sum(len(a) for a, _p in new_alerts)}
 
 
 def _ips(doc):

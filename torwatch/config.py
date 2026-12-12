@@ -32,6 +32,9 @@ class Config:
     TOR_CONTROL_PORT = int(os.environ.get("TORWATCH_TOR_CONTROL_PORT", "9051"))
     TOR_SERVICE = os.environ.get("TORWATCH_TOR_SERVICE", "tor@default")
 
+    # URL pública do painel (links nos e-mails de alerta)
+    PUBLIC_URL = os.environ.get("TORWATCH_PUBLIC_URL", "")
+
     # I2P (i2pd): proxy HTTP local para .i2p e console web (somente leitura de status)
     I2P_PROXY_HOST = os.environ.get("TORWATCH_I2P_PROXY_HOST", "127.0.0.1")
     I2P_PROXY_PORT = int(os.environ.get("TORWATCH_I2P_PROXY_PORT", "4444"))

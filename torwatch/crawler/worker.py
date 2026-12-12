@@ -219,7 +219,7 @@ class Worker:
             return
 
         data = parser.parse(res["url"], res["body"], res["content_type"])
-        new_alerts = self._store(item, src, res, data)
+        page_id, new_alerts = self._store(item, src, res, data)
         self.pages_ok += 1
         self._finish(item, "done", "")
         log.info("OK %s (%d bytes, %d links, %d IPs, %d alertas)", url, res["size"],
@@ -228,7 +228,8 @@ class Worker:
             logging.getLogger("torwatch.watchlist").warning(
                 "%d alerta(s) da watchlist em %s", len(new_alerts), url,
                 extra={"details": {"rules": sorted({a["rule"] for a in new_alerts})[:20]}})
-            wl.notify_webhook(new_alerts, url)
+            wl.notify(new_alerts, {"id": page_id, "url": url, "title": data["title"],
+                                   "origin": "i2p" if network == "i2p" else "tor"})
 
     def _finish(self, item, status, error):
         db.execute(
@@ -239,7 +240,7 @@ class Worker:
 
     def _store(self, item, src, res, data):
         with db.connection() as conn:
-            _page_id, _domain_id, alerts = ingest.store_page(
+            page_id, _domain_id, alerts = ingest.store_page(
                 conn, host=item["host"], url=item["url"], title=data["title"], text=data["text"],
                 ips=data["ips"], indicators=data["indicators"], links=data["links"],
                 source_id=item["source_id"], depth=item["depth"], http_status=res["status"],
@@ -247,7 +248,7 @@ class Worker:
                 origin="i2p" if network_of(item["host"]) == "i2p" else "tor",
                 domain_kind=network_of(item["host"]) or "onion")
             self._enqueue_links(conn, item, src, data["links"])
-            return alerts
+            return page_id, alerts
 
     def _enqueue_links(self, conn, item, src, links):
         """Enfileira os links encontrados.

@@ -159,14 +159,61 @@ def config_view():
         ua = (request.form.get("user_agent") or "").strip()[:300]
         if ua:
             new["user_agent"] = ua
+        # E-mail (SMTP)
+        from .. import mailer
+        new["smtp_enabled"] = request.form.get("smtp_enabled") == "1"
+        new["smtp_verify_tls"] = request.form.get("smtp_verify_tls") == "1"
+        for key, size in (("smtp_host", 255), ("smtp_user", 255), ("smtp_from", 255),
+                          ("smtp_to", 2000), ("public_url", 300)):
+            new[key] = (request.form.get(key) or "").strip()[:size]
+        sec = request.form.get("smtp_security", "starttls")
+        new["smtp_security"] = sec if sec in ("starttls", "ssl", "none") else "starttls"
+        sev = request.form.get("smtp_min_severity", "medium")
+        new["smtp_min_severity"] = sev if sev in settings.SEVERITIES else "medium"
+        pwd = request.form.get("smtp_password") or ""
+        if pwd and pwd != SECRET_MASK:
+            new["smtp_password"] = pwd[:500]
+        elif request.form.get("smtp_password_clear") == "1":
+            new["smtp_password"] = ""
+        if new["public_url"] and not new["public_url"].startswith(("https://", "http://")):
+            flash("URL pública deve começar com https://", "error")
+            return redirect(url_for("admin.config_view"))
+        bad = [r for r in mailer.recipients(new["smtp_to"]) if not mailer.EMAIL_RE.match(r)]
+        if bad:
+            flash("Destinatário(s) inválido(s): " + ", ".join(bad[:5]), "error")
+            return redirect(url_for("admin.config_view"))
+        if new["smtp_enabled"] and (not new["smtp_host"] or not mailer.recipients(new["smtp_to"])):
+            flash("Para ativar o e-mail, informe o servidor SMTP e ao menos um destinatário.", "error")
+            return redirect(url_for("admin.config_view"))
         settings.set_many(new, g.user["id"])
-        logged = {k: v for k, v in new.items() if k != "webhook_url"}
+        logged = {k: v for k, v in new.items() if k not in ("webhook_url", "smtp_password")}
         logged["webhook_url_set"] = bool(url)
+        logged["smtp_password_changed"] = "smtp_password" in new
         audit.log("settings_update", user=g.user, ip=client_ip(), **logged)
         flash("Configurações salvas. O crawler aplica no próximo ciclo.", "success")
         return redirect(url_for("admin.config_view"))
+    from ..config import config as appcfg
     return render_template("admin/settings.html", cfg=settings.get_all(),
-                           severities=settings.SEVERITIES)
+                           severities=settings.SEVERITIES, secret_mask=SECRET_MASK,
+                           default_public_url=appcfg.PUBLIC_URL)
+
+
+@bp.route("/configuracoes/email-teste", methods=["POST"])
+def smtp_test():
+    """Envia o e-mail de exemplo para os destinatários configurados (configuração salva)."""
+    from .. import mailer
+    cfg = settings.get_all()
+    to = mailer.recipients(cfg.get("smtp_to"))
+    try:
+        subject, text, body = mailer.sample(cfg)
+        mailer.send(cfg, to, subject, text, body)
+    except mailer.MailError as exc:
+        audit.log("smtp_test", user=g.user, ip=client_ip(), ok=False, error=str(exc))
+        flash(f"Falha no envio de teste: {exc}", "error")
+        return redirect(url_for("admin.config_view") + "#email")
+    audit.log("smtp_test", user=g.user, ip=client_ip(), ok=True, recipients=len(to))
+    flash(f"E-mail de teste enviado para {', '.join(to)}. Confira a caixa de entrada (e o spam).", "success")
+    return redirect(url_for("admin.config_view") + "#email")
 
 
 @bp.route("/auditoria")

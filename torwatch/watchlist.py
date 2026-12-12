@@ -159,3 +159,19 @@ def notify_webhook(alerts: list, page_url: str) -> None:
                    ([a["id"] for a in selected],))
     except requests.RequestException as exc:
         log.warning("Falha ao enviar webhook: %s", exc)
+
+
+def notify(alerts: list, page: dict) -> None:
+    """Dispara os canais de notificação (webhook e e-mail) para os alertas de uma página.
+    page: {"id", "url", "title", "origin"}. Falha de um canal não impede o outro."""
+    if not alerts:
+        return
+    try:
+        notify_webhook(alerts, page.get("url", ""))
+    except Exception:
+        log.exception("Erro no webhook de alertas")
+    try:
+        from . import mailer
+        mailer.notify(alerts, page)
+    except Exception:
+        log.exception("Erro no envio de e-mail de alertas")

@@ -95,6 +95,14 @@ Instalação a partir de um clone local: `sudo ./install.sh` (mesmas opções).
 
 ---
 
+## Alertas por e-mail (SMTP)
+
+Em **Administração › Configurações › E-mail de alertas** informe o servidor SMTP (STARTTLS/587, SSL/465 ou relay
+interno sem criptografia), usuário e senha (a senha nunca é reexibida), remetente, destinatários, severidade mínima e
+limite de e-mails por hora. O botão **Enviar e-mail de teste** manda um exemplo. Cada página com alerta gera um e-mail
+em HTML (com versão em texto) mostrando a severidade, a regra, o valor encontrado, o trecho com destaque e o botão
+**Abrir no TorWatch** (usa `TORWATCH_PUBLIC_URL`, gravada pelo `install.sh`, ou a URL pública definida no painel).
+
 ## Rede I2P (.i2p)
 
 O `install.sh` instala o **i2pd** (desative com `--no-i2p`), com proxy HTTP em `127.0.0.1:4444` e console em

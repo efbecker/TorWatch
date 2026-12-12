@@ -82,6 +82,11 @@ INSERT INTO settings (key, value) VALUES
     ('crawler_workers',          '2'),
     ('log_retention_days',       '7'),
     ('i2p_enabled',              'true'),
+    ('smtp_enabled',             'false'),
+    ('smtp_port',                '587'),
+    ('smtp_security',            '"starttls"'),
+    ('smtp_min_severity',        '"medium"'),
+    ('smtp_max_per_hour',        '30'),
     ('max_depth_global',         '3'),
     ('request_delay_min',        '5'),
     ('request_delay_max',        '15'),
@@ -286,6 +291,7 @@ CREATE TABLE IF NOT EXISTS alerts (
                    CHECK (status IN ('new', 'in_review', 'resolved')),
     notes          TEXT        NOT NULL DEFAULT '',
     webhook_sent   BOOLEAN     NOT NULL DEFAULT FALSE,
+    email_sent     BOOLEAN     NOT NULL DEFAULT FALSE,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_by     BIGINT REFERENCES users(id) ON DELETE SET NULL,
@@ -331,3 +337,5 @@ CREATE TABLE IF NOT EXISTS event_log (
 CREATE INDEX IF NOT EXISTS event_log_ts_idx ON event_log (ts DESC);
 CREATE INDEX IF NOT EXISTS event_log_source_idx ON event_log (source, id DESC);
 CREATE INDEX IF NOT EXISTS event_log_level_idx ON event_log (level, id DESC) WHERE level IN ('warning', 'error');
+
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS email_sent BOOLEAN NOT NULL DEFAULT FALSE;

@@ -27,6 +27,7 @@ _PREFIX = (
     ("torwatch.crawler", "crawler"),
     ("torwatch.tor", "tor"),
     ("torwatch.i2p", "i2p"),
+    ("torwatch.mail", "watchlist"),
     ("torwatch.connectors", "connector"),
     ("torwatch.watchlist", "watchlist"),
     ("torwatch.rescan", "watchlist"),

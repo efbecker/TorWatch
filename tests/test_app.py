@@ -562,3 +562,89 @@ def test_i2p_status_and_suggested_sources(app, monkeypatch):
     assert db.scalar("SELECT count(*) FROM sources WHERE url LIKE '%%.i2p/'") == 3
     r = c.post("/fontes/nova", data={"csrf_token": token, "url": "http://forum.i2p/", "max_depth": "1"})
     assert db.scalar("SELECT count(*) FROM sources WHERE url = 'http://forum.i2p/'") == 1
+
+
+class FakeSMTP:
+    sent = []
+
+    def __init__(self, host, port, timeout=None, **kw):
+        self.host, self.port = host, port
+        self.calls = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def ehlo(self):
+        pass
+
+    def starttls(self, context=None):
+        self.calls.append("starttls")
+
+    def login(self, user, pwd):
+        if pwd != "s3nha-app":
+            import smtplib
+            raise smtplib.SMTPAuthenticationError(535, b"bad")
+        self.calls.append("login")
+
+    def send_message(self, msg):
+        FakeSMTP.sent.append((self.host, self.port, self.calls[:], msg))
+
+
+def test_email_alerts_smtp(app, monkeypatch):
+    import smtplib
+    from torwatch import ingest
+    from torwatch import watchlist as wlm
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    FakeSMTP.sent = []
+    c = app.test_client()
+    _login(c)
+    token = _csrf(c)
+    form = {k: str(v) for k, v in settings.get_all().items() if not isinstance(v, bool)}
+    form.update({"csrf_token": token, "smtp_enabled": "1", "smtp_host": "smtp.exemplo.com", "smtp_port": "587",
+                 "smtp_security": "starttls", "smtp_user": "alertas@exemplo.com", "smtp_password": "s3nha-app",
+                 "smtp_from": "torwatch@exemplo.com", "smtp_to": "soc@exemplo.com, noc@exemplo.com",
+                 "smtp_min_severity": "medium", "smtp_max_per_hour": "2", "smtp_verify_tls": "1",
+                 "public_url": "https://cti.exemplo.com", "crawler_enabled": "1"})
+    r = c.post("/admin/configuracoes", data=form)
+    assert r.status_code == 302 and settings.get("smtp_password") == "s3nha-app"
+    page = c.get("/admin/configuracoes").text
+    assert "s3nha-app" not in page and "Enviar e-mail de teste" in page
+    # salvar de novo com a máscara mantém a senha
+    form["smtp_password"] = "••••••••"
+    c.post("/admin/configuracoes", data=form)
+    assert settings.get("smtp_password") == "s3nha-app"
+    # e-mail de teste
+    r = c.post("/admin/configuracoes/email-teste", data={"csrf_token": token})
+    host, port, calls, msg = FakeSMTP.sent[-1]
+    assert (host, port, calls) == ("smtp.exemplo.com", 587, ["starttls", "login"])
+    assert msg["Subject"].startswith("[TESTE] [TorWatch] Crítica") and msg["To"] == "soc@exemplo.com, noc@exemplo.com"
+
+    # alerta real gerado pelo crawler/ingestão
+    db.execute("INSERT INTO watchlist_rules (kind, value, severity) VALUES ('keyword', 'Acme', 'high')")
+    db.execute("INSERT INTO watchlist_rules (kind, value, severity) VALUES ('keyword', 'baixo', 'low')")
+    with db.connection() as conn:
+        pid, _d, alerts = ingest.store_page(conn, host=f"{ONION}.onion", url=SEED + "x", title="Leak <b>",
+                                            text="vendendo dump da ACME <script> e baixo risco")
+    FakeSMTP.sent = []
+    wlm.notify(alerts, {"id": pid, "url": SEED + "x", "title": "Leak <b>", "origin": "tor"})
+    assert len(FakeSMTP.sent) == 1
+    msg = FakeSMTP.sent[0][3]
+    html_part = msg.get_body(("html",)).get_content()
+    text_part = msg.get_body(("plain",)).get_content()
+    assert f"https://cti.exemplo.com/pagina/{pid}" in html_part
+    assert "&lt;script&gt;" in html_part and "<script>" not in html_part  # conteúdo escapado
+    assert "ACME</span>" in html_part and "Leak &lt;b&gt;" in html_part
+    assert "baixo" not in msg["Subject"]  # abaixo da severidade mínima
+    assert "Acme" in text_part
+    assert db.scalar("SELECT count(*) FROM alerts WHERE email_sent") == 1
+    # limite por hora (2): o teste não conta, este é o 2º, o próximo é bloqueado
+    wlm.notify(alerts, {"id": pid, "url": SEED + "x", "title": "x", "origin": "tor"})
+    wlm.notify(alerts, {"id": pid, "url": SEED + "x", "title": "x", "origin": "tor"})
+    assert len(FakeSMTP.sent) == 2
+    # senha errada: erro aparece no painel, sem exceção
+    settings.set_many({"smtp_password": "errada"})
+    r = c.post("/admin/configuracoes/email-teste", data={"csrf_token": token}, follow_redirects=True)
+    assert "Autenticação recusada" in r.text
