@@ -74,9 +74,11 @@
       <button class="btn btn-sm" data-i2p-action="start">Iniciar</button>
       <button class="btn btn-sm" data-i2p-action="restart" data-confirm="Reiniciar o i2pd? Ele leva alguns minutos para voltar a montar os túneis.">Reiniciar</button>
       <button class="btn btn-sm btn-danger" data-i2p-action="stop" data-confirm="Parar o i2pd? A coleta .i2p fica parada.">Parar</button>
+      <button class="btn btn-sm btn-primary" data-i2p-action="reseed" id="i2p-reseed" hidden title="Baixa uma nova lista de roteadores (direto ou pelo Tor) e reinicia o i2pd">Forçar reseed</button>
     </div>
     {% endif %}
     <p class="small" id="i2p-msg" role="status"></p>
+    <pre class="i2p-log small" id="i2p-log" hidden></pre>
   </section>
   </div>
 

@@ -480,14 +480,17 @@
     var card = $("i2p-card");
     if (!card) return;
     var timer = null, fastUntil = 0;
-    var LABEL = { connected: "Conectado", bootstrapping: "Integrando à rede", stopped: "Parado", offline: "Offline" };
-    var BADGE = { connected: "badge-ok", bootstrapping: "badge-warn", stopped: "badge-off", offline: "badge-off" };
+    var LABEL = { connected: "Conectado", bootstrapping: "Conectando", no_peers: "Sem pares", stopped: "Parado", offline: "Offline" };
+    var BADGE = { connected: "badge-ok", bootstrapping: "badge-warn", no_peers: "badge-off", stopped: "badge-off", offline: "badge-off" };
     function render(d) {
       card.setAttribute("data-state", d.state);
       var b = $("i2p-state"); b.textContent = LABEL[d.state] || d.state; b.className = "badge " + (BADGE[d.state] || "");
       var sum;
       if (d.state === "connected") sum = "Túneis prontos: a coleta .i2p está ativa.";
-      else if (d.state === "bootstrapping") sum = "Montando túneis. Depois de iniciar, o I2P leva de 3 a 10 minutos para se integrar à rede.";
+      else if (d.state === "bootstrapping") sum = "Conectando: " + (d.routers || 0) + " de " + (d.min_routers || 25) +
+        " roteadores mínimos conhecidos. Depois de iniciar, o I2P leva de 3 a 10 minutos para se integrar à rede.";
+      else if (d.state === "no_peers") sum = "O i2pd está no ar há mais de 10 min sem conhecer roteadores suficientes: o reseed " +
+        "(lista inicial de roteadores) provavelmente falhou. Use \"Forçar reseed\" ou reinicie o serviço.";
       else if (d.service === "inactive" || d.service === "failed") sum = "O i2pd está parado. Os endereços .i2p ficam na fila até ele voltar.";
       else sum = "i2pd não encontrado. Rode o deploy de novo para instalá-lo.";
       text("i2p-summary", sum);
@@ -500,6 +503,9 @@
       text("i2p-uptime", d.uptime || "—");
       text("i2p-traffic", d.received ? "↓ " + d.received + "  ↑ " + (d.sent || "—") : "—");
       if (d.state === "bootstrapping") fastUntil = Math.max(fastUntil, Date.now() + 5000);
+      var rs = $("i2p-reseed"); if (rs) rs.hidden = !(d.state === "no_peers" || d.state === "bootstrapping");
+      var lg = $("i2p-log"), lines = d.reseed_log || [];
+      lg.hidden = !lines.length; lg.textContent = lines.join("\n");
     }
     function poll() {
       clearTimeout(timer);
@@ -513,7 +519,8 @@
       if (msg && !window.confirm(msg)) return;
       btn.disabled = true; text("i2p-msg", "Executando…");
       fastUntil = Date.now() + 120000;
-      fetch("/api/i2p/service/" + btn.getAttribute("data-i2p-action"), { method: "POST", credentials: "same-origin",
+      var act = btn.getAttribute("data-i2p-action");
+      fetch(act === "reseed" ? "/api/i2p/reseed" : "/api/i2p/service/" + act, { method: "POST", credentials: "same-origin",
         headers: { "X-CSRF-Token": csrf, Accept: "application/json" } })
         .then(function (r) { return r.json(); })
         .then(function (d) { var m = $("i2p-msg"); m.textContent = d.message; m.className = "small " + (d.ok ? "msg-ok" : "msg-err"); })

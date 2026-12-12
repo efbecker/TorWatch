@@ -9,5 +9,6 @@ Cmnd_Alias TORWATCH_TOR = /usr/bin/systemctl start tor@default, \
 Cmnd_Alias TORWATCH_I2P = /usr/bin/systemctl --no-block start i2pd, \
                           /usr/bin/systemctl --no-block restart i2pd, \
                           /usr/bin/systemctl --no-block stop i2pd
+Cmnd_Alias TORWATCH_RESEED = /usr/local/sbin/torwatch-i2p-reseed --background
 Defaults:torwatch !requiretty
-torwatch ALL=(root) NOPASSWD: TORWATCH_TOR, TORWATCH_I2P
+torwatch ALL=(root) NOPASSWD: TORWATCH_TOR, TORWATCH_I2P, TORWATCH_RESEED

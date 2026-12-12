@@ -1,0 +1,109 @@
+#!/bin/bash
+# =============================================================================
+# torwatch-i2p-reseed — "reseed" manual do i2pd (rede I2P).
+#
+# O i2pd precisa de uma lista inicial de roteadores (reseed) baixada por HTTPS.
+# Se isso falhar (bloqueio de rede/ISP, DNS, servidor fora do ar), ele fica com
+# 1 roteador e tráfego zero. Este script baixa o pacote .su3 de vários servidores,
+# primeiro direto e, se falhar, pela rede Tor; aplica no i2pd e reinicia o serviço.
+#
+# Uso (root): torwatch-i2p-reseed [--background]
+# Log: /var/log/torwatch/i2p-reseed.log (visível em TorWatch › Logs › Logs do sistema)
+# =============================================================================
+set -u
+LOG_DIR=/var/log/torwatch
+LOG="${LOG_DIR}/i2p-reseed.log"
+CONF=/etc/i2pd/i2pd.conf
+DATA=/var/lib/i2pd
+OUT="${DATA}/torwatch-reseed.su3"
+MIN_ROUTERS=25
+TOR_SOCKS="${TORWATCH_TOR_SOCKS:-127.0.0.1:9050}"
+
+if [[ "${1:-}" == "--background" ]]; then
+  nohup "$0" >/dev/null 2>&1 &
+  echo "reseed iniciado em segundo plano"
+  exit 0
+fi
+
+mkdir -p "$LOG_DIR"
+touch "$LOG"
+chgrp adm "$LOG_DIR" "$LOG" 2>/dev/null || true
+chmod 0750 "$LOG_DIR"; chmod 0640 "$LOG"
+# mantém o log pequeno
+if [[ $(stat -c %s "$LOG") -gt 1048576 ]]; then tail -n 400 "$LOG" > "${LOG}.tmp" && mv "${LOG}.tmp" "$LOG"; fi
+exec >>"$LOG" 2>&1
+
+exec 9>/run/torwatch-i2p-reseed.lock
+if ! flock -n 9; then echo "$(date '+%F %T') reseed já em andamento; ignorando"; exit 0; fi
+
+count() { find "${DATA}/netDb" -type f -name 'routerInfo-*.dat' 2>/dev/null | wc -l; }
+strip_conf() { [[ -f "$CONF" ]] && sed -i '/^## torwatch-reseed$/,+1d' "$CONF"; }
+
+echo "================================================================"
+echo "$(date '+%F %T') reseed iniciado · roteadores conhecidos: $(count)"
+[[ -f "$CONF" ]] || { echo "ERRO: ${CONF} não existe (i2pd instalado?)"; exit 1; }
+
+URLS=(
+  https://reseed.i2pgit.org/i2pseeds.su3
+  https://reseed-fr.i2pd.xyz/i2pseeds.su3
+  https://reseed-pl.i2pd.xyz/i2pseeds.su3
+  https://reseed.diva.exchange/i2pseeds.su3
+  https://reseed.memcpy.io/i2pseeds.su3
+  https://i2p.novg.net/i2pseeds.su3
+  https://reseed2.i2p.net/i2pseeds.su3
+  https://reseed.onion.im/i2pseeds.su3
+  https://www2.mk16.de/i2pseeds.su3
+)
+ok=""
+for mode in direto tor; do
+  extra=()
+  [[ "$mode" == "tor" ]] && extra=(--socks5-hostname "$TOR_SOCKS")
+  for u in $(printf '%s\n' "${URLS[@]}" | shuf); do
+    echo "-- ${u} (${mode})"
+    rm -f "${OUT}.tmp"
+    # Os servidores de reseed exigem este User-Agent
+    if err=$(curl -fsS --max-time 90 --connect-timeout 20 -A "Wget/1.11.4" "${extra[@]}" -o "${OUT}.tmp" "$u" 2>&1) \
+       && [[ $(stat -c %s "${OUT}.tmp" 2>/dev/null || echo 0) -gt 10000 ]] \
+       && head -c 6 "${OUT}.tmp" | grep -q 'I2Psu3'; then
+      ok="$u ($mode)"; break 2
+    fi
+    echo "   falhou: ${err:-resposta inválida (não é um arquivo .su3)}"
+  done
+done
+if [[ -z "$ok" ]]; then
+  echo "ERRO: nenhum servidor de reseed respondeu, nem direto nem pelo Tor."
+  echo "      Verifique a saída HTTPS do servidor e se o Tor está conectado."
+  exit 1
+fi
+mv -f "${OUT}.tmp" "$OUT"
+chown i2pd:i2pd "$OUT" 2>/dev/null || true
+chmod 0644 "$OUT"
+echo "pacote baixado de ${ok}: $(stat -c %s "$OUT") bytes"
+
+# O i2pd usa reseed.file ao iniciar quando conhece poucos roteadores
+strip_conf
+if grep -q '^\[reseed\]' "$CONF"; then
+  sed -i "/^\[reseed\]/a ## torwatch-reseed\nfile = ${OUT}" "$CONF"
+else
+  printf '\n[reseed]\n## torwatch-reseed\nfile = %s\n' "$OUT" >> "$CONF"
+fi
+systemctl restart i2pd
+n=0
+for _ in $(seq 1 36); do
+  sleep 5
+  n=$(count)
+  [[ "$n" -ge "$MIN_ROUTERS" ]] && break
+done
+# volta ao reseed normal pela internet nas próximas inicializações
+strip_conf
+echo "$(date '+%F %T') roteadores conhecidos após o reseed: ${n}"
+if [[ -r /var/log/i2pd/i2pd.log ]]; then
+  echo "-- últimas linhas do i2pd sobre reseed:"
+  grep -i 'reseed' /var/log/i2pd/i2pd.log | tail -n 8
+fi
+if [[ "$n" -ge "$MIN_ROUTERS" ]]; then
+  echo "OK: o i2pd agora conhece ${n} roteadores; os túneis devem ficar prontos em alguns minutos."
+else
+  echo "AVISO: o i2pd ainda conhece só ${n} roteador(es). Veja /var/log/i2pd/i2pd.log."
+  exit 1
+fi

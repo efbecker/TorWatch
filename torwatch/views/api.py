@@ -83,3 +83,13 @@ def i2p_service(action):
     audit.log("i2p_service", user=g.user, ip=client_ip(), action=action, ok=result["ok"],
               message=result["message"])
     return jsonify(result), (200 if result["ok"] else 409)
+
+
+@bp.route("/i2p/reseed", methods=["POST"])
+def i2p_reseed():
+    denied = _admin_only()
+    if denied:
+        return denied
+    result = i2p_control.reseed()
+    audit.log("i2p_reseed", user=g.user, ip=client_ip(), ok=result["ok"])
+    return jsonify(result), (200 if result["ok"] else 409)

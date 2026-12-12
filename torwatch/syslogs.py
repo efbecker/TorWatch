@@ -18,7 +18,9 @@ SOURCES = {
     "web": {"label": "Serviço web (Gunicorn)", "units": ["torwatch-web.service"]},
     "apache_error": {"label": "Apache · erros", "file": "torwatch_error.log"},
     "apache_access": {"label": "Apache · acessos", "file": "torwatch_access.log"},
-    "i2p": {"label": "I2P (i2pd)", "units": ["i2pd.service"]},
+    "i2p": {"label": "I2P (i2pd) · journal", "units": ["i2pd.service"]},
+    "i2p_file": {"label": "I2P (i2pd) · arquivo de log", "file": "/var/log/i2pd/i2pd.log"},
+    "i2p_reseed": {"label": "I2P · reseed manual", "file": "/var/log/torwatch/i2p-reseed.log"},
     "postgresql": {"label": "PostgreSQL", "units": ["postgresql.service", "postgresql@*"]},
 }
 LINE_CHOICES = (100, 200, 500, 1000)
@@ -88,7 +90,7 @@ def _tail(path, lines, block=65536):
 
 
 def _file(name, lines):
-    path = os.path.join(APACHE_DIR, name)
+    path = name if name.startswith("/") else os.path.join(APACHE_DIR, name)
     try:
         raw = _tail(path, lines)
     except FileNotFoundError:

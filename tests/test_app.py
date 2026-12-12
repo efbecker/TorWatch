@@ -556,6 +556,16 @@ def test_i2p_status_and_suggested_sources(app, monkeypatch):
     d = c.get("/api/i2p/status").get_json()
     assert d["state"] == "connected" and d["routers"] == 2345 and d["client_tunnels"] == 8
     assert d["tunnel_success"] == 41 and d["network_status"] == "OK"
+    # 1 roteador e tráfego zero não é "Conectado"
+    bad = console.replace("2345", "1").replace("12.5 MiB", "0.00 KiB")
+    R.text = bad
+    i2p_control._cache["value"] = None
+    assert c.get("/api/i2p/status").get_json()["state"] == "no_peers"  # uptime 1h > 10 min
+    R.text = bad.replace("1 hours, 2 minutes", "3 minutes")
+    i2p_control._cache["value"] = None
+    assert c.get("/api/i2p/status").get_json()["state"] == "bootstrapping"
+    assert i2p_control.uptime_seconds("1 days, 2 hours, 3 minutes, 4 seconds") == 93784
+    R.text = console
     token = _csrf(c)
     c.post("/fontes/i2p-sugeridas", data={"csrf_token": token})
     c.post("/fontes/i2p-sugeridas", data={"csrf_token": token})

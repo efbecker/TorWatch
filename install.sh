@@ -191,6 +191,8 @@ if [[ "$INSTALL_I2P" == "1" ]]; then
         sed -i -E "/^\\[${sec}\\]/,/^\\[/{s/^#?\\s*address\\s*=.*/address = 127.0.0.1/}" "$I2PCONF"
       done
     fi
+    install -m 0755 -o root -g root "${APP_DIR}/deploy/i2p/torwatch-i2p-reseed" /usr/local/sbin/torwatch-i2p-reseed
+    install -d -m 0750 -o root -g adm /var/log/torwatch
     systemctl enable i2pd >/dev/null 2>&1 || true
     systemctl restart i2pd || warn "não foi possível iniciar o i2pd (veja journalctl -u i2pd)"
   else

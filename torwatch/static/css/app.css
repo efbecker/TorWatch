@@ -411,3 +411,4 @@ button.log-stat { cursor: pointer; } button.log-stat:hover { border-color: var(-
 .net-onion { background: rgba(167, 139, 250, .15); color: #c4b5fd; }
 .net-i2p { background: rgba(56, 189, 248, .15); color: #7dd3fc; }
 .src-i2p { border-color: rgba(56, 189, 248, .7); }
+.i2p-log { background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; padding: .5rem; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .74rem; margin: .4rem 0 0; }

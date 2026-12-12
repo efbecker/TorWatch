@@ -54,6 +54,56 @@ def _int(value):
     return int(m.group(0)) if m else None
 
 
+MIN_ROUTERS = 25           # abaixo disso o i2pd ainda não consegue montar túneis de verdade
+NO_PEERS_AFTER = 600       # s de uptime sem pares => reseed provavelmente falhou
+RESEED_HELPER = "/usr/local/sbin/torwatch-i2p-reseed"
+RESEED_LOG = "/var/log/torwatch/i2p-reseed.log"
+_UNITS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400}
+
+
+def uptime_seconds(text) -> int:
+    """'1 hours, 2 minutes' / '26 minutes, 55 seconds' -> segundos."""
+    total = 0
+    for n, unit in re.findall(r"(\d+)\s*(second|minute|hour|day)", text or "", re.I):
+        total += int(n) * _UNITS[unit.lower()]
+    return total
+
+
+def _bytes(text):
+    """'12.5 MiB (3 KiB/s)' -> bytes aproximados (0 se não der para ler)."""
+    m = re.match(r"\s*([\d.]+)\s*([KMGT]?i?B)", text or "")
+    if not m:
+        return 0
+    mult = {"B": 1, "KiB": 1024, "MiB": 1024 ** 2, "GiB": 1024 ** 3, "TiB": 1024 ** 4,
+            "KB": 1000, "MB": 1000 ** 2, "GB": 1000 ** 3}.get(m.group(2), 1)
+    return int(float(m.group(1)) * mult)
+
+
+def reseed_log(lines: int = 8) -> list:
+    try:
+        with open(RESEED_LOG, encoding="utf-8", errors="replace") as fh:
+            return [ln.rstrip() for ln in fh.readlines()[-lines:]]
+    except OSError:
+        return []
+
+
+def reseed() -> dict:
+    """Dispara o reseed manual (script root via sudo, roda em segundo plano)."""
+    try:
+        out = subprocess.run(["sudo", "-n", RESEED_HELPER, "--background"],
+                             capture_output=True, text=True, timeout=15, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"ok": False, "message": str(exc)[:300]}
+    if out.returncode != 0:
+        msg = (out.stderr or out.stdout).strip()[:300] or "falha"
+        log.error("Reseed do I2P falhou ao iniciar: %s", msg)
+        return {"ok": False, "message": f"Não foi possível iniciar o reseed: {msg}. Rode o deploy de novo."}
+    _cache["value"] = None
+    log.info("Reseed manual do I2P solicitado pelo painel")
+    return {"ok": True, "message": "Reseed iniciado: baixando a lista de roteadores (direto ou pelo Tor). "
+                                   "Acompanhe abaixo; leva de 1 a 3 minutos."}
+
+
 def status() -> dict:
     """Estado consolidado (cache de 5 s para não martelar o console)."""
     now = time.monotonic()
@@ -78,16 +128,24 @@ def status() -> dict:
         data["version"] = f.get("version")
     except (requests.RequestException, ValueError) as exc:
         data["error"] = f"Console do i2pd indisponível: {type(exc).__name__}"
-    # Estado para a interface
-    if data["proxy_open"] and data["console"] and (data["client_tunnels"] or 0) > 0:
+    data["uptime_s"] = uptime_seconds(data["uptime"])
+    data["traffic_bytes"] = _bytes(data["received"]) + _bytes(data["sent"])
+    data["min_routers"] = MIN_ROUTERS
+    # Estado para a interface: "Conectado" só com pares e tráfego de verdade
+    routers = data["routers"] or 0
+    if (data["proxy_open"] and data["console"] and (data["client_tunnels"] or 0) > 0
+            and routers >= MIN_ROUTERS and data["traffic_bytes"] > 0):
         data["state"] = "connected"
+    elif data["console"] and routers < MIN_ROUTERS and data["uptime_s"] >= NO_PEERS_AFTER:
+        data["state"] = "no_peers"
     elif data["proxy_open"] or data["service"] in ("active", "activating", "reloading"):
-        # Recém-iniciado: o I2P leva alguns minutos para montar túneis
+        # Recém-iniciado: o I2P leva alguns minutos para conhecer roteadores e montar túneis
         data["state"] = "bootstrapping"
     elif data["service"] in ("inactive", "failed", "deactivating"):
         data["state"] = "stopped"
     else:
         data["state"] = "offline"
+    data["reseed_log"] = reseed_log() if data["state"] != "connected" else []
     _cache.update(at=now, value=data)
     return data
 
