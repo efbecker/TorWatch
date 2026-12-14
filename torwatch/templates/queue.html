@@ -19,7 +19,7 @@
   {% for i in items %}
   <tr><td class="mono small break">{{ i.url }}</td><td class="small">{{ i.source_name or '—' }}</td><td>{{ i.depth }}</td>
     <td><span class="badge q-{{ i.status }}">{{ i.status|queue_label }}</span></td><td>{{ i.attempts }}</td>
-    <td class="small">{{ i.next_run_at|dt }}</td><td class="small err-text">{{ i.last_error }}</td></tr>
+    <td class="small">{{ i.next_run_at|dt }}</td><td class="small err-text" title="{{ i.last_error }}">{{ i.last_error|short_error }}</td></tr>
   {% else %}<tr><td colspan="7" class="muted">Fila vazia.</td></tr>{% endfor %}
   </tbody>
 </table>

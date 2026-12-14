@@ -169,7 +169,7 @@
     <h3>Últimas falhas de coleta</h3>
     <ul class="list small">
       {% for f in failures %}
-      <li><span class="err-text">{{ f.last_error }}</span>
+      <li><span class="err-text" title="{{ f.last_error }}">{{ f.last_error|short_error }}</span>
         <span class="mono muted trunc block">{{ f.url }}</span>
         <span class="muted">{{ f.status|queue_label }} · tentativa {{ f.attempts }}{% if f.status == 'pending' %} · nova tentativa {{ f.next_run_at|dt('%H:%M') }}{% endif %}</span></li>
       {% endfor %}

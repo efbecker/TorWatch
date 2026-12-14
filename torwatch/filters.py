@@ -52,6 +52,29 @@ def highlight(text):
     return Markup(safe.replace("\x01", "<mark>").replace("\x02", "</mark>"))
 
 
+_ERR_PATTERNS = (
+    ("ConnectTimeoutError", "Tempo esgotado ao conectar (site fora do ar ou lento)"),
+    ("ReadTimeout", "Tempo esgotado aguardando a resposta"),
+    ("NewConnectionError", "Não foi possível conectar (site fora do ar)"),
+    ("Remote end closed connection", "O site fechou a conexão sem responder"),
+    ("Connection aborted", "Conexão interrompida"),
+    ("Connection reset", "Conexão reiniciada pelo site"),
+    ("SOCKS", "Falha no circuito Tor até o site"),
+    ("Host not found", "Endereço I2P não encontrado"),
+)
+
+
+def short_error(value):
+    """Resumo legível de erros longos do requests/urllib3 (o texto completo vai no title)."""
+    text = str(value or "")
+    if len(text) <= 90:
+        return text
+    for needle, label in _ERR_PATTERNS:
+        if needle.lower() in text.lower():
+            return label
+    return text[:90] + "…"
+
+
 def register_filters(app):
     app.jinja_env.filters.update(
         dt=fmt_dt,
@@ -63,4 +86,5 @@ def register_filters(app):
         kind_label=lambda v: KIND_LABELS.get(v, v),
         queue_label=lambda v: QUEUE_LABELS.get(v, v),
         origin_label=lambda v: ORIGIN_LABELS.get(v, v),
+        short_error=short_error,
     )

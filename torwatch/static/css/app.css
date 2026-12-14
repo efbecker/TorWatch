@@ -412,3 +412,9 @@ button.log-stat { cursor: pointer; } button.log-stat:hover { border-color: var(-
 .net-i2p { background: rgba(56, 189, 248, .15); color: #7dd3fc; }
 .src-i2p { border-color: rgba(56, 189, 248, .7); }
 .i2p-log { background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; padding: .5rem; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .74rem; margin: .4rem 0 0; }
+
+/* Nada de rolagem lateral no celular por causa de textos longos (URLs, hosts, erros) */
+.err-text, .list li, .card p, .kv dd { overflow-wrap: anywhere; word-break: break-word; }
+.card { min-width: 0; }
+@media (max-width: 760px) { html, body { overflow-x: clip; } }
+.settings-form fieldset { min-width: 0; } .settings-form input, .settings-form select { max-width: 100%; min-width: 0; }
