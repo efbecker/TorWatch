@@ -174,7 +174,7 @@
   <section class="card">
     <div class="card-head"><h2>Últimos alertas da Watchlist</h2><a href="{{ url_for('watch.alerts') }}" class="small">ver todos</a></div>
     {% if alerts %}
-    <table class="table">
+    <table class="table alerts-table">
       <thead><tr><th>Severidade</th><th>Regra</th><th>Encontrado</th><th>URL</th><th>Status</th><th>Quando</th></tr></thead>
       <tbody>
       {% for a in alerts %}

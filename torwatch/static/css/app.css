@@ -482,3 +482,22 @@ button.log-stat { cursor: pointer; } button.log-stat:hover { background: var(--s
 /* Nada de rolagem lateral no celular por causa de textos longos (URLs, hosts, erros) */
 .err-text, .list li, .card p, .kv dd { overflow-wrap: anywhere; word-break: break-word; }
 .card { min-width: 0; }
+
+/* Últimos alertas no celular: cada linha vira um bloco empilhado, URL quebra em vez de ser cortada */
+@media (max-width: 760px) {
+  .alerts-table thead { display: none; }
+  .alerts-table, .alerts-table tbody { display: block; }
+  .alerts-table tr { display: grid; grid-template-columns: auto 1fr auto; gap: .3rem .5rem; align-items: center;
+    padding: .6rem 0; border-bottom: 1px solid var(--border); }
+  .alerts-table tr:last-child { border-bottom: 0; }
+  .alerts-table td { display: block; padding: 0 !important; border: 0; min-width: 0; }
+  .alerts-table tbody tr:hover td { background: transparent; }
+  .alerts-table td:nth-child(1) { grid-area: 1 / 1; }
+  .alerts-table td:nth-child(5) { grid-area: 1 / 2; }
+  .alerts-table td:nth-child(6) { grid-area: 1 / 3; font: .6875rem var(--mono); color: var(--text-3); white-space: nowrap; }
+  .alerts-table td:nth-child(2) { grid-area: 2 / 1 / 3 / -1; font-size: .8125rem; }
+  .alerts-table td:nth-child(3) { grid-area: 3 / 1 / 4 / -1; color: var(--warn); font-size: .75rem; }
+  .alerts-table td:nth-child(3)::before { content: "→ "; color: var(--text-3); }
+  .alerts-table td:nth-child(4) { grid-area: 4 / 1 / 5 / -1; max-width: none; white-space: normal; overflow: visible;
+    overflow-wrap: anywhere; word-break: break-all; color: var(--text-3); font-size: .6875rem; }
+}

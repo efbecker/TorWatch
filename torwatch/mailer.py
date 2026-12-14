@@ -17,11 +17,20 @@ from .filters import KIND_LABELS, ORIGIN_LABELS, SEVERITY_LABELS
 
 log = logging.getLogger("torwatch.mail")
 
-SEV_COLORS = {  # fundo, texto
-    "low": ("#0ea5e9", "#ffffff"),
-    "medium": ("#f59e0b", "#1f1300"),
-    "high": ("#ef4444", "#ffffff"),
-    "critical": ("#991b1b", "#ffffff"),
+# Tokens do e-mail: espelham o :root de static/css/app.css (clientes de e-mail não aceitam variáveis CSS).
+T = {
+    "bg": "#0a0a0b", "surface": "#111113", "surface2": "#18181b", "border": "#2a2a2f", "border_strong": "#3f3f46",
+    "text": "#f4f4f5", "text2": "#a1a1aa", "text3": "#71717a",
+    "accent": "#ff5f1f", "accent_fg": "#0a0a0b",
+    "ok": "#4ade80", "warn": "#facc15", "danger": "#f87171", "crit": "#ef4444", "crit_fg": "#ffffff",
+}
+SANS = "'IBM Plex Sans','Helvetica Neue',Helvetica,Arial,sans-serif"
+MONO = "'JetBrains Mono',Consolas,Menlo,'Courier New',monospace"
+SEV_COLORS = {  # cor de sinalização, texto sobre ela
+    "low": (T["text2"], T["bg"]),
+    "medium": (T["warn"], T["bg"]),
+    "high": (T["danger"], T["bg"]),
+    "critical": (T["crit"], T["crit_fg"]),
 }
 EMAIL_RE = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
 
@@ -47,14 +56,14 @@ def _highlight(context: str, matched: str) -> str:
     if not matched:
         return esc
     pattern = re.compile(re.escape(html.escape(matched)), re.I)
-    return pattern.sub(lambda m: ('<span style="background:#facc15;color:#111827;border-radius:3px;'
-                                  f'padding:0 3px;font-weight:700">{m.group(0)}</span>'), esc, count=3)
+    return pattern.sub(lambda m: (f'<span style="background:{T["warn"]};color:{T["bg"]};'
+                                  f'padding:0 2px;font-weight:700">{m.group(0)}</span>'), esc, count=3)
 
 
 def _pill(severity: str) -> str:
-    bg, fg = SEV_COLORS.get(severity, ("#64748b", "#fff"))
-    return (f'<span style="display:inline-block;background:{bg};color:{fg};font-size:11px;font-weight:700;'
-            f'letter-spacing:.05em;text-transform:uppercase;padding:3px 9px;border-radius:999px">'
+    bg, fg = SEV_COLORS.get(severity, (T["text3"], T["bg"]))
+    return (f'<span style="display:inline-block;background:{bg};color:{fg};font-family:{MONO};font-size:11px;font-weight:700;'
+            f'letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:2px">'
             f'{html.escape(SEVERITY_LABELS.get(severity, severity))}</span>')
 
 
@@ -62,7 +71,7 @@ def build(alerts: list, page: dict, cfg: dict):
     """Monta (assunto, texto, html) para os alertas de uma página."""
     levels = settings.SEVERITIES
     top = max((a["severity"] for a in alerts), key=levels.index)
-    bg, fg = SEV_COLORS.get(top, ("#64748b", "#fff"))
+    sev_color = SEV_COLORS.get(top, (T["text3"],))[0]
     base = public_url(cfg)
     alerts_link = f"{base}/alertas" if base else ""
     page_link = f"{base}/pagina/{page['id']}" if base and page.get("id") else alerts_link
@@ -91,54 +100,55 @@ def build(alerts: list, page: dict, cfg: dict):
     # HTML (tabelas + CSS inline: funciona em Gmail, Outlook, Apple Mail)
     rows = []
     for a in alerts:
+        color = SEV_COLORS.get(a["severity"], (T["text3"],))[0]
         rows.append(f"""
-        <tr><td style="padding:14px 18px;border-top:1px solid #1f2a44">
+        <tr><td style="padding:14px 20px;border-top:1px solid {T['border']}">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
             <td style="vertical-align:top">{_pill(a['severity'])}
-              <span style="color:#94a3b8;font-size:12px;margin-left:8px">{html.escape(KIND_LABELS.get(a['kind'], a['kind']))}</span>
-              <div style="color:#f1f5f9;font-size:16px;font-weight:700;margin:8px 0 2px">{html.escape(a['rule'])}</div>
-              <div style="color:#94a3b8;font-size:13px">Encontrado: <span style="color:#e2e8f0;font-family:Consolas,Menlo,monospace">{html.escape(str(a['matched']))}</span></div>
+              <span style="color:{T['text2']};font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin-left:8px">{html.escape(KIND_LABELS.get(a['kind'], a['kind']))}</span>
+              <div style="color:{T['text']};font-family:{MONO};font-size:15px;font-weight:700;margin:8px 0 2px;word-break:break-word">{html.escape(a['rule'])}</div>
+              <div style="color:{T['text2']};font-size:13px">Encontrado: <span style="color:{T['warn']};font-family:{MONO}">{html.escape(str(a['matched']))}</span></div>
             </td></tr>
             <tr><td style="padding-top:10px">
-              <div style="background:#0b1220;border:1px solid #1f2a44;border-left:3px solid {SEV_COLORS.get(a['severity'], ('#64748b',))[0]};
-                          border-radius:8px;padding:10px 12px;color:#cbd5e1;font-size:13px;line-height:1.55;
-                          font-family:Consolas,Menlo,monospace;word-break:break-word">{_highlight((a.get('context') or '')[:600], str(a['matched']))}</div>
+              <div style="background:{T['bg']};border:1px solid {T['border']};border-left:3px solid {color};
+                          border-radius:2px;padding:10px 12px;color:{T['text2']};font-size:12px;line-height:1.55;
+                          font-family:{MONO};word-break:break-word">{_highlight((a.get('context') or '')[:600], str(a['matched']))}</div>
             </td></tr></table>
         </td></tr>""")
-    button = (f"""<a href="{html.escape(page_link)}" style="display:inline-block;background:#22c55e;color:#04210f;
-                 text-decoration:none;font-weight:700;font-size:14px;padding:11px 20px;border-radius:8px">Abrir no TorWatch</a>"""
+    button = (f"""<a href="{html.escape(page_link)}" style="display:inline-block;background:{T['accent']};color:{T['accent_fg']};
+                 text-decoration:none;font-weight:600;font-size:14px;padding:10px 18px;border-radius:3px">Abrir no TorWatch</a>"""
               if page_link else "")
-    secondary = (f"""<a href="{html.escape(alerts_link)}" style="color:#38bdf8;text-decoration:none;font-size:13px;
-                    margin-left:14px">Ver todos os alertas →</a>""" if alerts_link and page_link != alerts_link else "")
+    secondary = (f"""<a href="{html.escape(alerts_link)}" style="color:{T['text']};text-decoration:underline;font-size:13px;
+                    margin-left:16px">Ver todos os alertas →</a>""" if alerts_link and page_link != alerts_link else "")
+    label = f"color:{T['text2']};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em"
     body = f"""<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light"><title>{html.escape(subject)}</title></head>
-<body style="margin:0;padding:0;background:#070b14">
-<div style="display:none;max-height:0;overflow:hidden;color:#070b14">{html.escape(f"{len(alerts)} alerta(s) em {host}: " + ", ".join(rules))[:150]}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#070b14;padding:24px 10px">
+<body style="margin:0;padding:0;background:{T['bg']}">
+<div style="display:none;max-height:0;overflow:hidden;color:{T['bg']}">{html.escape(f"{len(alerts)} alerta(s) em {host}: " + ", ".join(rules))[:150]}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{T['bg']};padding:24px 10px">
 <tr><td align="center">
-  <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#0f172a;
-         border:1px solid #1f2a44;border-radius:14px;overflow:hidden;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
-    <tr><td style="padding:16px 18px;background:#0b1220;border-bottom:1px solid #1f2a44">
-      <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#22c55e;
-                   box-shadow:0 0 0 3px rgba(34,197,94,.25);vertical-align:middle"></span>
-      <span style="color:#f8fafc;font-weight:800;font-size:16px;margin-left:8px;vertical-align:middle">TorWatch</span>
-      <span style="color:#64748b;font-size:12px;float:right;line-height:20px">{when}</span>
+  <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:{T['surface']};
+         border:1px solid {T['border']};border-radius:3px;font-family:{SANS}">
+    <tr><td style="padding:14px 20px;border-bottom:1px solid {T['border']}">
+      <span style="display:inline-block;width:12px;height:12px;background:{T['accent']};vertical-align:middle"></span>
+      <span style="color:{T['text']};font-weight:700;font-size:14px;letter-spacing:.04em;text-transform:uppercase;margin-left:8px;vertical-align:middle">TorWatch</span>
+      <span style="color:{T['text3']};font-family:{MONO};font-size:11px;float:right;line-height:20px">{when}</span>
     </td></tr>
-    <tr><td style="background:{bg};color:{fg};padding:18px">
-      <div style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.9">
-        Alerta da watchlist · severidade {html.escape(SEVERITY_LABELS.get(top, top))}</div>
-      <div style="font-size:22px;font-weight:800;margin-top:4px;word-break:break-word;overflow-wrap:anywhere">{len(alerts)} novo(s) alerta(s) em {html.escape(host)}</div>
+    <tr><td style="padding:18px 20px;border-bottom:1px solid {T['border']};border-left:4px solid {sev_color}">
+      <div style="{label}">Alerta da watchlist · severidade <span style="color:{sev_color}">{html.escape(SEVERITY_LABELS.get(top, top))}</span></div>
+      <div style="color:{T['text']};font-size:20px;font-weight:600;margin-top:6px;word-break:break-word;overflow-wrap:anywhere">
+        <span style="font-family:{MONO}">{len(alerts)}</span> novo(s) alerta(s) em <span style="font-family:{MONO};font-size:16px">{html.escape(host)}</span></div>
     </td></tr>
-    <tr><td style="padding:16px 18px">
-      <div style="color:#94a3b8;font-size:12px;text-transform:uppercase;letter-spacing:.06em">Página coletada</div>
-      <div style="color:#f1f5f9;font-size:15px;font-weight:600;margin:4px 0">{html.escape(page.get('title') or '(sem título)')}</div>
-      <div style="color:#38bdf8;font-size:12px;font-family:Consolas,Menlo,monospace;word-break:break-all">{html.escape(url)}</div>
-      {f'<div style="margin-top:6px;color:#94a3b8;font-size:12px">Origem: <b style="color:#e2e8f0">{html.escape(origin)}</b></div>' if origin else ''}
+    <tr><td style="padding:16px 20px">
+      <div style="{label}">Página coletada</div>
+      <div style="color:{T['text']};font-size:15px;font-weight:600;margin:4px 0">{html.escape(page.get('title') or '(sem título)')}</div>
+      <div style="color:{T['text2']};font-size:12px;font-family:{MONO};word-break:break-all">{html.escape(url)}</div>
+      {f'<div style="margin-top:6px;color:{T["text2"]};font-size:12px">Origem: <b style="color:{T["text"]}">{html.escape(origin)}</b></div>' if origin else ''}
     </td></tr>
     {''.join(rows)}
-    <tr><td style="padding:18px;border-top:1px solid #1f2a44">{button}{secondary}</td></tr>
-    <tr><td style="padding:14px 18px;background:#0b1220;color:#64748b;font-size:11px;line-height:1.5">
+    <tr><td style="padding:18px 20px;border-top:1px solid {T['border']}">{button}{secondary}</td></tr>
+    <tr><td style="padding:14px 20px;border-top:1px solid {T['border']};color:{T['text3']};font-size:11px;line-height:1.5">
       Você recebe este e-mail porque está na lista de destinatários de alertas do TorWatch
       (Administração › Configurações › E-mail). Conteúdo coletado da darknet: não abra links da página
       fora de um ambiente isolado.
