@@ -18,7 +18,7 @@
 {% if current_user %}
 <header class="topbar">
   <a class="brand" href="{{ url_for('main.dashboard') }}">
-    <span class="brand-mark" aria-hidden="true"></span>TorWatch
+    <img class="brand-logo" src="{{ static_url('img/favicon.svg') }}" width="22" height="22" alt="">TorWatch
   </a>
   <span class="tor-pill" id="tor-pill" data-state="unknown" title="Status do Tor"><i></i><span>Tor</span></span>
   <button class="nav-toggle" type="button" data-nav-toggle aria-controls="nav-wrap" aria-expanded="false" aria-label="Abrir menu">

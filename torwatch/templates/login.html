@@ -4,7 +4,7 @@
 {% block main_class %}login-wrap{% endblock %}
 {% block content %}
 <div class="login-card">
-  <div class="login-brand"><span class="brand-mark big" aria-hidden="true"></span>
+  <div class="login-brand"><img class="login-logo" src="{{ static_url('img/favicon.svg') }}" width="40" height="40" alt="">
     <h1>TorWatch</h1><p>Threat Intelligence · Rede Tor</p></div>
   <form method="post" action="{{ url_for('auth.login') }}" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ login_csrf }}">
